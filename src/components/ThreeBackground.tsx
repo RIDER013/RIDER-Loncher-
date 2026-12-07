@@ -370,13 +370,14 @@ export const ThreeBackground = forwardRef<ThreeBackgroundHandle, ThreeBackground
     controls.dampingFactor = 0.08;
     controls.enableRotate = true;
     controls.enableZoom = true;
-    controls.enablePan = true;
-    controls.screenSpacePanning = true;
+    controls.enablePan = false;
+    controls.minPolarAngle = Math.PI / 2;
+    controls.maxPolarAngle = Math.PI / 2;
+    controls.screenSpacePanning = false;
     controls.minDistance = 1.4;
     controls.maxDistance = 14;
     controls.rotateSpeed = 0.85;
     controls.zoomSpeed = 0.95;
-    controls.panSpeed = 0.85;
     controls.touches = {
       ONE: THREE.TOUCH.ROTATE,
       TWO: THREE.TOUCH.DOLLY_PAN,
