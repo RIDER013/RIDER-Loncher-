@@ -31,13 +31,10 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
-      - name: Set up Android SDK 34
+      - name: Set up Android SDK
         uses: android-actions/setup-android@v3
-
-      - name: Install Android SDK 34 packages and accept licenses
-        run: |
-          yes | sdkmanager --licenses || true
-          sdkmanager "platforms;android-34" "build-tools;34.0.0" "platform-tools"
+        with:
+          packages: 'platforms;android-34 build-tools;34.0.0 platform-tools'
 
       - name: Install dependencies
         run: npm install --legacy-peer-deps
