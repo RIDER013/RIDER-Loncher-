@@ -1,33 +1,45 @@
-export interface AppItem {
+export interface CharacterModelEntry {
   id: string;
   name: string;
-  packageName: string;
-  category: 'productivity' | 'media' | 'utilities' | 'social' | 'system';
-  iconType: string; // lucide icon name or emoji/color
-  color: string;
-  badge?: number;
-  isCustom?: boolean;
+  fileName: string;
+  url: string;
+  source: 'root' | 'public' | 'uploaded';
+  sizeBytes?: number;
 }
 
-export type BackgroundModelType = 'tech-ring' | 'planet' | 'crystals' | 'cyber-grid';
+export interface WallpaperPreset {
+  id: string;
+  name: string;
+  subtitle: string;
+  type: 'image' | 'gradient';
+  value: string;
+}
 
-export interface LauncherSettings {
-  enable3dBackground: boolean;
-  activeModel: BackgroundModelType;
+export type LightingPreset = 'studio' | 'golden' | 'cyber' | 'moonlight';
+
+export type WallpaperTarget = 'home' | 'lock' | 'both';
+
+export interface ThemePermissions {
+  wallpaper: boolean;
+  storageMedia: boolean;
+  overlayService: boolean;
+}
+
+export interface ThemeSettings {
+  activeModel: string;
   animationSpeed: number;
-  wireframe: boolean;
-  particleCount: number;
-  gridRows: number;
-  gridCols: number;
-  iconSize: 'small' | 'medium' | 'large';
-  showDock: boolean;
+  isPlayingAnimation: boolean;
+  activeAnimationClip: string;
+  tapToAnimate: boolean;
+  autoRotate: boolean;
+  modelScale: number;
+  modelPosX: number;
+  modelPosY: number;
+  lightingPreset: LightingPreset;
+  lightBrightness: number;
+  wallpaperId: string;
+  wallpaperDim: number;
   deviceFrame: boolean;
-}
-
-export interface WeatherInfo {
-  temp: number;
-  condition: string;
-  location: string;
-  high: number;
-  low: number;
+  appliedTarget: WallpaperTarget | null;
+  appliedAt: string | null;
 }

@@ -3,332 +3,741 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { BackgroundModelType } from '../types';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { CharacterModelEntry, LightingPreset } from '../types';
 
 interface ThreeBackgroundProps {
-  modelType: BackgroundModelType;
+  activeModelId: string;
+  availableGlbModels: CharacterModelEntry[];
   animationSpeed: number;
-  wireframe: boolean;
-  particleCount: number;
+  isPlayingAnimation: boolean;
+  activeAnimationClip: string;
+  tapToAnimate: boolean;
+  autoRotate: boolean;
+  modelScale: number;
+  modelPosX: number;
+  modelPosY: number;
+  lightingPreset: LightingPreset;
+  lightBrightness: number;
+  resetSignal: number;
+  triggerActionSignal: number;
+  onAnimationsLoaded: (clipNames: string[], defaultClip: string) => void;
+  onActionTriggered?: (clipName: string) => void;
+}
+
+interface LightRig {
+  hemi: THREE.HemisphereLight;
+  key: THREE.DirectionalLight;
+  fill: THREE.DirectionalLight;
+  rim: THREE.DirectionalLight;
+  renderer: THREE.WebGLRenderer;
+}
+
+const LIGHTING_PRESETS: Record<
+  LightingPreset,
+  {
+    hemiSky: number;
+    hemiGround: number;
+    hemiIntensity: number;
+    keyColor: number;
+    keyIntensity: number;
+    fillColor: number;
+    fillIntensity: number;
+    rimColor: number;
+    rimIntensity: number;
+    exposure: number;
+  }
+> = {
+  studio: {
+    hemiSky: 0xf8fafc,
+    hemiGround: 0x334155,
+    hemiIntensity: 1.85,
+    keyColor: 0xfffaf0,
+    keyIntensity: 2.55,
+    fillColor: 0xe0f2fe,
+    fillIntensity: 1.5,
+    rimColor: 0x7dd3fc,
+    rimIntensity: 1.85,
+    exposure: 1.24,
+  },
+  golden: {
+    hemiSky: 0xffedd5,
+    hemiGround: 0x3b1f2b,
+    hemiIntensity: 1.75,
+    keyColor: 0xffc978,
+    keyIntensity: 2.9,
+    fillColor: 0xfda4af,
+    fillIntensity: 1.25,
+    rimColor: 0xfde047,
+    rimIntensity: 2.1,
+    exposure: 1.28,
+  },
+  cyber: {
+    hemiSky: 0xcffafe,
+    hemiGround: 0x311042,
+    hemiIntensity: 1.7,
+    keyColor: 0x67e8f9,
+    keyIntensity: 2.45,
+    fillColor: 0xf0abfc,
+    fillIntensity: 1.7,
+    rimColor: 0x22d3ee,
+    rimIntensity: 2.4,
+    exposure: 1.26,
+  },
+  moonlight: {
+    hemiSky: 0xdbeafe,
+    hemiGround: 0x0f172a,
+    hemiIntensity: 1.65,
+    keyColor: 0xc7d2fe,
+    keyIntensity: 2.35,
+    fillColor: 0x93c5fd,
+    fillIntensity: 1.35,
+    rimColor: 0xa5b4fc,
+    rimIntensity: 2.2,
+    exposure: 1.18,
+  },
+};
+
+function disposeObjectTree(root: THREE.Object3D) {
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (mesh.geometry) {
+      mesh.geometry.dispose();
+    }
+    if (mesh.material) {
+      const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      for (const mat of materials) {
+        const stdMat = mat as THREE.MeshStandardMaterial;
+        stdMat.map?.dispose();
+        stdMat.normalMap?.dispose();
+        stdMat.roughnessMap?.dispose();
+        stdMat.metalnessMap?.dispose();
+        stdMat.emissiveMap?.dispose();
+        stdMat.aoMap?.dispose();
+        stdMat.alphaMap?.dispose();
+        mat.dispose();
+      }
+    }
+  });
+}
+
+function pickPreferredIdleClip(
+  clips: THREE.AnimationClip[],
+  requestedClip: string
+): THREE.AnimationClip | null {
+  if (clips.length === 0) return null;
+  if (requestedClip) {
+    const exact = clips.find((c, idx) => (c.name || `Animation ${idx + 1}`) === requestedClip);
+    if (exact) return exact;
+  }
+  const idleClip = clips.find((c) => /idle/i.test(c.name));
+  return idleClip ?? clips[0];
+}
+
+function computeCharacterBounds(model: THREE.Object3D): THREE.Box3 {
+  model.updateMatrixWorld(true);
+  const bodyBox = new THREE.Box3();
+  let foundBodyMesh = false;
+
+  model.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    if (/fx|effect|particle|glow|ring|shadow/i.test(mesh.name)) return;
+    const meshBox = new THREE.Box3().setFromObject(mesh);
+    if (!meshBox.isEmpty()) {
+      bodyBox.union(meshBox);
+      foundBodyMesh = true;
+    }
+  });
+
+  if (foundBodyMesh && !bodyBox.isEmpty()) {
+    return bodyBox;
+  }
+  return new THREE.Box3().setFromObject(model);
+}
+
+function computePortraitCameraPose(
+  camera: THREE.PerspectiveCamera,
+  framedSize: THREE.Vector3
+): { position: THREE.Vector3; target: THREE.Vector3 } {
+  const vFovRad = THREE.MathUtils.degToRad(camera.fov);
+  const aspect = Math.max(camera.aspect, 0.35);
+  const hFovRad = 2 * Math.atan(Math.tan(vFovRad / 2) * aspect);
+
+  // Center full-body character cleanly with balanced vertical breathing room
+  const fitHeightDist = (framedSize.y * 0.5) / Math.tan(vFovRad / 2) / 0.68;
+  const fitWidthDist = (framedSize.x * 0.5) / Math.tan(hFovRad / 2) / 0.8;
+  const distance = Math.max(fitHeightDist, fitWidthDist, 2.8) + framedSize.z * 0.45;
+
+  return {
+    position: new THREE.Vector3(0, 0.05, distance),
+    target: new THREE.Vector3(0, 0.0, 0),
+  };
 }
 
 export const ThreeBackground: React.FC<ThreeBackgroundProps> = ({
-  modelType,
+  activeModelId,
+  availableGlbModels,
   animationSpeed,
-  wireframe,
-  particleCount,
+  isPlayingAnimation,
+  activeAnimationClip,
+  tapToAnimate,
+  autoRotate,
+  modelScale,
+  modelPosX,
+  modelPosY,
+  lightingPreset,
+  lightBrightness,
+  resetSignal,
+  triggerActionSignal,
+  onAnimationsLoaded,
+  onActionTriggered,
 }) => {
-  const containerRef = useRef<HTMLDivElement>(null);
+  const mountRef = useRef<HTMLDivElement>(null);
+  const [loadProgress, setLoadProgress] = useState<number | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [contextLost, setContextLost] = useState(false);
 
+  const liveConfigRef = useRef({
+    animationSpeed,
+    isPlayingAnimation,
+    activeAnimationClip,
+    tapToAnimate,
+    autoRotate,
+    modelScale,
+    modelPosX,
+    modelPosY,
+  });
+  liveConfigRef.current = {
+    animationSpeed,
+    isPlayingAnimation,
+    activeAnimationClip,
+    tapToAnimate,
+    autoRotate,
+    modelScale,
+    modelPosX,
+    modelPosY,
+  };
+
+  const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
+  const controlsRef = useRef<OrbitControls | null>(null);
+  const modelRootRef = useRef<THREE.Group | null>(null);
+  const lightRigRef = useRef<LightRig | null>(null);
+  const mixerRef = useRef<THREE.AnimationMixer | null>(null);
+  const clipsRef = useRef<THREE.AnimationClip[]>([]);
+  const currentActionRef = useRef<THREE.AnimationAction | null>(null);
+  const idleActionRef = useRef<THREE.AnimationAction | null>(null);
+  const baseNormalizedScaleRef = useRef<number>(1);
+  const framedSizeRef = useRef<THREE.Vector3>(new THREE.Vector3(1.6, 3.2, 1.4));
+
+  const onAnimationsLoadedRef = useRef(onAnimationsLoaded);
+  onAnimationsLoadedRef.current = onAnimationsLoaded;
+  const onActionTriggeredRef = useRef(onActionTriggered);
+  onActionTriggeredRef.current = onActionTriggered;
+
+  // Helper to play a one-shot action clip (e.g. city_action) and smoothly return to idle
+  const triggerInteractiveActionRef = useRef<() => void>(() => {});
+  triggerInteractiveActionRef.current = () => {
+    const mixer = mixerRef.current;
+    const clips = clipsRef.current;
+    if (!mixer || clips.length === 0) return;
+
+    const actionClip =
+      clips.find((c) => /action|attack|skill|dance|wave/i.test(c.name)) ??
+      clips.find((c) => c !== currentActionRef.current?.getClip()) ??
+      clips[0];
+
+    if (!actionClip) return;
+
+    const nextAction = mixer.clipAction(actionClip);
+    nextAction.reset();
+    nextAction.setLoop(THREE.LoopOnce, 1);
+    nextAction.clampWhenFinished = false;
+    nextAction.setEffectiveWeight(1);
+    nextAction.play();
+
+    if (currentActionRef.current && currentActionRef.current !== nextAction) {
+      currentActionRef.current.crossFadeTo(nextAction, 0.25, true);
+    }
+    currentActionRef.current = nextAction;
+    onActionTriggeredRef.current?.(actionClip.name || 'Action');
+  };
+
+  // 1. Initialize transparent WebGLRenderer, Studio Light Rig, OrbitControls, and Tap Raycasting
   useEffect(() => {
-    const container = containerRef.current;
+    const container = mountRef.current;
     if (!container) return;
 
-    // Detect software WebGL
     const isSoftwareGl = (() => {
-      const canvas = document.createElement('canvas');
-      const gl = canvas.getContext('webgl2') || canvas.getContext('webgl');
-      if (!gl) return true;
-      const ext = gl.getExtension('WEBGL_debug_renderer_info');
-      const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
-      const gpu = String(gl.getParameter(param));
-      return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
+      try {
+        const canvas = document.createElement('canvas');
+        const gl = canvas.getContext('webgl2') || canvas.getContext('webgl');
+        if (!gl) return true;
+        const ext = gl.getExtension('WEBGL_debug_renderer_info');
+        const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
+        const gpu = String(gl.getParameter(param));
+        return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
+      } catch {
+        return true;
+      }
     })();
 
-    // Scene, Camera, Renderer
-    const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x090a0f);
-    scene.fog = new THREE.FogExp2(0x090a0f, 0.035);
+    const width = Math.max(container.clientWidth, 1);
+    const height = Math.max(container.clientHeight, 1);
 
-    const camera = new THREE.PerspectiveCamera(
-      60,
-      container.clientWidth / container.clientHeight,
-      0.1,
-      1000
-    );
-    camera.position.set(0, 2, 8);
-    camera.lookAt(0, 0, 0);
+    const scene = new THREE.Scene();
+    scene.background = null;
+
+    const camera = new THREE.PerspectiveCamera(40, width / height, 0.05, 150);
+    camera.position.set(0, 0.05, 6.0);
+    cameraRef.current = camera;
 
     const renderer = new THREE.WebGLRenderer({
       antialias: !isSoftwareGl,
       alpha: true,
       powerPreference: 'high-performance',
     });
-    renderer.setSize(container.clientWidth, container.clientHeight);
+    renderer.setClearColor(0x000000, 0);
+    renderer.setSize(width, height);
     renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.2;
+    renderer.toneMappingExposure = 1.24;
     container.appendChild(renderer.domElement);
 
-    // Lighting
-    const ambientLight = new THREE.AmbientLight(0x1a233a, 2.0);
-    scene.add(ambientLight);
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const envRT = pmrem.fromScene(new RoomEnvironment(), 0.04);
+    scene.environment = envRT.texture;
+    pmrem.dispose();
 
-    const dirLight = new THREE.DirectionalLight(0x00f0ff, 3.5);
-    dirLight.position.set(5, 8, 5);
-    scene.add(dirLight);
+    const hemi = new THREE.HemisphereLight(0xf8fafc, 0x334155, 1.85);
+    scene.add(hemi);
 
-    const pointLight = new THREE.PointLight(0xff007f, 4, 20);
-    pointLight.position.set(-5, -2, -3);
-    scene.add(pointLight);
+    const key = new THREE.DirectionalLight(0xfffaf0, 2.55);
+    key.position.set(2.8, 4.8, 5.5);
+    scene.add(key);
 
-    // Group for active 3D model
-    const modelGroup = new THREE.Group();
-    scene.add(modelGroup);
+    const fill = new THREE.DirectionalLight(0xe0f2fe, 1.5);
+    fill.position.set(-3.8, 2.2, 4.2);
+    scene.add(fill);
 
-    // Build Model based on modelType
-    const buildModel = () => {
-      // Clear previous children
-      while (modelGroup.children.length > 0) {
-        const obj = modelGroup.children[0];
-        modelGroup.remove(obj);
-      }
+    const rim = new THREE.DirectionalLight(0x7dd3fc, 1.85);
+    rim.position.set(0, 4.2, -4.5);
+    scene.add(rim);
 
-      if (modelType === 'tech-ring') {
-        // Futuristic sci-fi tech ring with particles
-        const ringGeo = new THREE.TorusGeometry(3, 0.4, 32, 100);
-        const ringMat = new THREE.MeshStandardMaterial({
-          color: 0x00f0ff,
-          metalness: 0.9,
-          roughness: 0.1,
-          wireframe: wireframe,
-          emissive: 0x004466,
-          emissiveIntensity: 0.5,
-        });
-        const mainRing = new THREE.Mesh(ringGeo, ringMat);
-        mainRing.rotation.x = Math.PI / 3;
-        modelGroup.add(mainRing);
+    lightRigRef.current = { hemi, key, fill, rim, renderer };
 
-        // Inner rotating rings
-        const innerRingGeo = new THREE.TorusGeometry(2, 0.2, 24, 80);
-        const innerRingMat = new THREE.MeshStandardMaterial({
-          color: 0xff007f,
-          metalness: 0.8,
-          roughness: 0.2,
-          wireframe: wireframe,
-          emissive: 0x660033,
-          emissiveIntensity: 0.6,
-        });
-        const innerRing = new THREE.Mesh(innerRingGeo, innerRingMat);
-        innerRing.rotation.y = Math.PI / 4;
-        modelGroup.add(innerRing);
+    const modelRoot = new THREE.Group();
+    scene.add(modelRoot);
+    modelRootRef.current = modelRoot;
 
-        // Central glowing core sphere
-        const coreGeo = new THREE.SphereGeometry(1, 32, 32);
-        const coreMat = new THREE.MeshStandardMaterial({
-          color: 0x00ffff,
-          roughness: 0.1,
-          metalness: 0.5,
-          emissive: 0x00ffff,
-          emissiveIntensity: 0.8,
-          wireframe: wireframe,
-        });
-        const core = new THREE.Mesh(coreGeo, coreMat);
-        modelGroup.add(core);
-
-        // Orbiting satellites
-        for (let i = 0; i < 4; i++) {
-          const satGeo = new THREE.OctahedronGeometry(0.3);
-          const satMat = new THREE.MeshStandardMaterial({
-            color: 0xffaa00,
-            metalness: 0.9,
-            roughness: 0.1,
-            emissive: 0xaa5500,
-            emissiveIntensity: 0.5,
-          });
-          const sat = new THREE.Mesh(satGeo, satMat);
-          const angle = (i / 4) * Math.PI * 2;
-          sat.position.set(Math.cos(angle) * 4, Math.sin(angle) * 2, Math.sin(angle) * 3);
-          modelGroup.add(sat);
-        }
-      } else if (modelType === 'planet') {
-        // Rotating low-poly planet with ring
-        const planetGeo = new THREE.IcosahedronGeometry(2.5, 2);
-        const planetMat = new THREE.MeshStandardMaterial({
-          color: 0x2266aa,
-          roughness: 0.6,
-          metalness: 0.2,
-          wireframe: wireframe,
-          flatShading: true,
-        });
-        const planet = new THREE.Mesh(planetGeo, planetMat);
-        modelGroup.add(planet);
-
-        const ringGeo = new THREE.RingGeometry(3.2, 5, 32);
-        const ringMat = new THREE.MeshStandardMaterial({
-          color: 0x00f0ff,
-          side: THREE.DoubleSide,
-          roughness: 0.3,
-          metalness: 0.8,
-          wireframe: wireframe,
-          transparent: true,
-          opacity: 0.8,
-        });
-        const ring = new THREE.Mesh(ringGeo, ringMat);
-        ring.rotation.x = Math.PI / 2.5;
-        modelGroup.add(ring);
-      } else if (modelType === 'crystals') {
-        // Abstract geometric crystal matrix
-        for (let i = 0; i < 12; i++) {
-          const height = 1.5 + Math.random() * 2;
-          const crystalGeo = new THREE.ConeGeometry(0.5 + Math.random() * 0.5, height, 5);
-          const crystalMat = new THREE.MeshPhysicalMaterial({
-            color: i % 2 === 0 ? 0x00f0ff : 0xff00aa,
-            roughness: 0.1,
-            metalness: 0.1,
-            transmission: 0.6,
-            thickness: 1.2,
-            wireframe: wireframe,
-            emissive: i % 2 === 0 ? 0x004466 : 0x440033,
-            emissiveIntensity: 0.4,
-          });
-          const crystal = new THREE.Mesh(crystalGeo, crystalMat);
-          const angle = (i / 12) * Math.PI * 2;
-          const radius = 2 + Math.random() * 1.5;
-          crystal.position.set(Math.cos(angle) * radius, (Math.random() - 0.5) * 2, Math.sin(angle) * radius);
-          crystal.rotation.set(Math.random() * 0.5, angle, Math.random() * 0.5);
-          modelGroup.add(crystal);
-        }
-      } else if (modelType === 'cyber-grid') {
-        // Floating cyberpunk grid & pillars
-        const gridHelper = new THREE.GridHelper(15, 15, 0x00f0ff, 0xff007f);
-        gridHelper.position.y = -2;
-        modelGroup.add(gridHelper);
-
-        const groupPillars = new THREE.Group();
-        for (let x = -2; x <= 2; x++) {
-          for (let z = -2; z <= 2; z++) {
-            if (Math.abs(x) + Math.abs(z) === 0) continue;
-            const h = 1 + Math.abs(x * z) * 0.8;
-            const pGeo = new THREE.BoxGeometry(0.6, h, 0.6);
-            const pMat = new THREE.MeshStandardMaterial({
-              color: 0x112244,
-              metalness: 0.8,
-              roughness: 0.2,
-              wireframe: wireframe,
-              emissive: 0x00f0ff,
-              emissiveIntensity: 0.3,
-            });
-            const pillar = new THREE.Mesh(pGeo, pMat);
-            pillar.position.set(x * 1.8, -2 + h / 2, z * 1.8);
-            groupPillars.add(pillar);
-          }
-        }
-        modelGroup.add(groupPillars);
-      }
-
-      // Add Particles
-      const particleGeo = new THREE.BufferGeometry();
-      const count = Math.min(particleCount, 800);
-      const positions = new Float32Array(count * 3);
-
-      for (let i = 0; i < count * 3; i += 3) {
-        positions[i] = (Math.random() - 0.5) * 15;
-        positions[i + 1] = (Math.random() - 0.5) * 15;
-        positions[i + 2] = (Math.random() - 0.5) * 15;
-      }
-
-      particleGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-      const particleMat = new THREE.PointsMaterial({
-        size: 0.06,
-        color: 0x00f0ff,
-        transparent: true,
-        opacity: 0.7,
-      });
-      const particles = new THREE.Points(particleGeo, particleMat);
-      modelGroup.add(particles);
+    // Multi-touch controls: 1-finger rotate, 2-finger pan/move, pinch-to-zoom
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.target.set(0, 0, 0);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.08;
+    controls.enableRotate = true;
+    controls.enableZoom = true;
+    controls.enablePan = true;
+    controls.screenSpacePanning = true;
+    controls.minDistance = 1.4;
+    controls.maxDistance = 14;
+    controls.rotateSpeed = 0.85;
+    controls.zoomSpeed = 0.95;
+    controls.panSpeed = 0.85;
+    controls.touches = {
+      ONE: THREE.TOUCH.ROTATE,
+      TWO: THREE.TOUCH.DOLLY_PAN,
     };
+    controls.update();
+    controlsRef.current = controls;
 
-    buildModel();
-
-    // Mouse / Touch interaction for rotation & zoom
-    let isDragging = false;
-    let prevMouseX = 0;
-    let prevMouseY = 0;
+    // Tap-on-character detection (distinguished cleanly from drag/rotate)
+    const raycaster = new THREE.Raycaster();
+    const pointerNdc = new THREE.Vector2();
+    let downX = 0;
+    let downY = 0;
+    let downTime = 0;
 
     const onPointerDown = (e: PointerEvent) => {
-      isDragging = true;
-      prevMouseX = e.clientX;
-      prevMouseY = e.clientY;
+      if (e.button !== 0 && e.pointerType === 'mouse') return;
+      downX = e.clientX;
+      downY = e.clientY;
+      downTime = performance.now();
     };
 
-    const onPointerMove = (e: PointerEvent) => {
-      if (!isDragging) return;
-      const deltaX = e.clientX - prevMouseX;
-      const deltaY = e.clientY - prevMouseY;
+    const onPointerUp = (e: PointerEvent) => {
+      if (!liveConfigRef.current.tapToAnimate) return;
+      const dx = e.clientX - downX;
+      const dy = e.clientY - downY;
+      const elapsed = performance.now() - downTime;
+      if (Math.hypot(dx, dy) > 10 || elapsed > 320) return;
 
-      modelGroup.rotation.y += deltaX * 0.008;
-      modelGroup.rotation.x += deltaY * 0.008;
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointerNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
 
-      prevMouseX = e.clientX;
-      prevMouseY = e.clientY;
+      raycaster.setFromCamera(pointerNdc, camera);
+      const hits = raycaster.intersectObjects(modelRoot.children, true);
+      if (hits.length > 0) {
+        triggerInteractiveActionRef.current();
+      }
     };
 
-    const onPointerUp = () => {
-      isDragging = false;
-    };
+    renderer.domElement.addEventListener('pointerdown', onPointerDown);
+    renderer.domElement.addEventListener('pointerup', onPointerUp);
 
-    const onWheel = (e: WheelEvent) => {
+    const handleContextLost = (e: Event) => {
       e.preventDefault();
-      camera.position.z = Math.max(3, Math.min(15, camera.position.z + e.deltaY * 0.005));
+      setContextLost(true);
+    };
+    const handleContextRestored = () => {
+      setContextLost(false);
+    };
+    renderer.domElement.addEventListener('webglcontextlost', handleContextLost);
+    renderer.domElement.addEventListener('webglcontextrestored', handleContextRestored);
+
+    const resizeObserver = new ResizeObserver((entries) => {
+      const entry = entries[0];
+      if (!entry) return;
+      const w = Math.max(Math.round(entry.contentRect.width), 1);
+      const h = Math.max(Math.round(entry.contentRect.height), 1);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h);
+    });
+    resizeObserver.observe(container);
+
+    let rafId = 0;
+    let disposed = false;
+    const clock = new THREE.Clock();
+
+    const afterDraw = (fn: () => void) => {
+      if (!isSoftwareGl) {
+        rafId = requestAnimationFrame(fn);
+        return;
+      }
+      const ch = new MessageChannel();
+      ch.port1.onmessage = () => {
+        if (!disposed) rafId = requestAnimationFrame(fn);
+      };
+      ch.port2.postMessage(null);
     };
 
-    const domElem = renderer.domElement;
-    domElem.addEventListener('pointerdown', onPointerDown);
-    window.addEventListener('pointermove', onPointerMove);
-    window.addEventListener('pointerup', onPointerUp);
-    domElem.addEventListener('wheel', onWheel, { passive: false });
+    const tick = () => {
+      if (disposed) return;
+      const delta = Math.min(clock.getDelta(), 0.05);
+      const cfg = liveConfigRef.current;
 
-    // Animation loop
-    let animationFrameId: number;
-    let clock = new THREE.Clock();
+      controls.autoRotate = cfg.autoRotate;
+      controls.autoRotateSpeed = 1.4 * Math.max(cfg.animationSpeed, 0.2);
+      controls.update();
 
-    const animate = () => {
-      animationFrameId = requestAnimationFrame(animate);
-      const delta = clock.getDelta();
-
-      if (!isDragging) {
-        modelGroup.rotation.y += 0.2 * animationSpeed * delta;
-        modelGroup.rotation.z += 0.05 * animationSpeed * delta;
+      if (mixerRef.current) {
+        mixerRef.current.timeScale = Math.max(cfg.animationSpeed, 0.1);
+        mixerRef.current.update(delta);
       }
 
       renderer.render(scene, camera);
+      afterDraw(tick);
     };
 
-    animate();
-
-    // Resize handler
-    const handleResize = () => {
-      if (!container) return;
-      camera.aspect = container.clientWidth / container.clientHeight;
-      camera.updateProjectionMatrix();
-      renderer.setSize(container.clientWidth, container.clientHeight);
-    };
-
-    window.addEventListener('resize', handleResize);
+    rafId = requestAnimationFrame(tick);
 
     return () => {
-      cancelAnimationFrame(animationFrameId);
-      window.removeEventListener('resize', handleResize);
-      domElem.removeEventListener('pointerdown', onPointerDown);
-      window.removeEventListener('pointermove', onPointerMove);
-      window.removeEventListener('pointerup', onPointerUp);
-      domElem.removeEventListener('wheel', onWheel);
+      disposed = true;
+      cancelAnimationFrame(rafId);
+      resizeObserver.disconnect();
+      renderer.domElement.removeEventListener('pointerdown', onPointerDown);
+      renderer.domElement.removeEventListener('pointerup', onPointerUp);
+      renderer.domElement.removeEventListener('webglcontextlost', handleContextLost);
+      renderer.domElement.removeEventListener('webglcontextrestored', handleContextRestored);
+      controls.dispose();
+      if (modelRootRef.current) {
+        disposeObjectTree(modelRootRef.current);
+      }
+      mixerRef.current = null;
+      currentActionRef.current = null;
+      idleActionRef.current = null;
+      clipsRef.current = [];
+      lightRigRef.current = null;
+      envRT.dispose();
+      renderer.dispose();
       if (container.contains(renderer.domElement)) {
         container.removeChild(renderer.domElement);
       }
-      renderer.dispose();
     };
-  }, [modelType, animationSpeed, wireframe, particleCount]);
+  }, []);
+
+  // 2. Load strictly the selected .glb character model
+  useEffect(() => {
+    const modelRoot = modelRootRef.current;
+    if (!modelRoot) return;
+
+    let cancelled = false;
+    let activeMixer: THREE.AnimationMixer | null = null;
+    let onMixerFinished: ((e: { action: THREE.AnimationAction }) => void) | null = null;
+
+    if (mixerRef.current) {
+      mixerRef.current.stopAllAction();
+      mixerRef.current = null;
+    }
+    currentActionRef.current = null;
+    idleActionRef.current = null;
+    clipsRef.current = [];
+
+    while (modelRoot.children.length > 0) {
+      const child = modelRoot.children[0];
+      modelRoot.remove(child);
+      disposeObjectTree(child);
+    }
+
+    const glbEntry =
+      availableGlbModels.find((m) => m.id === activeModelId) ?? availableGlbModels[0];
+
+    if (!glbEntry) {
+      setLoadProgress(null);
+      setLoadError('No .glb character model available.');
+      onAnimationsLoadedRef.current([], '');
+      return;
+    }
+
+    setLoadError(null);
+    setLoadProgress(5);
+
+    const dracoLoader = new DRACOLoader();
+    dracoLoader.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.6/');
+
+    const loader = new GLTFLoader();
+    loader.setDRACOLoader(dracoLoader);
+
+    loader.load(
+      glbEntry.url,
+      (gltf) => {
+        dracoLoader.dispose();
+        if (cancelled) {
+          disposeObjectTree(gltf.scene);
+          return;
+        }
+
+        const model = gltf.scene;
+        model.traverse((obj) => {
+          const mesh = obj as THREE.Mesh;
+          if (mesh.isMesh) {
+            mesh.frustumCulled = false;
+            const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+            for (const mat of mats) {
+              if (mat && 'envMapIntensity' in mat) {
+                (mat as THREE.MeshStandardMaterial).envMapIntensity = 1.05;
+              }
+            }
+          }
+        });
+
+        // Start smooth idle animation first so bounding box reflects resting pose
+        const clips = gltf.animations ?? [];
+        clipsRef.current = clips;
+        const clipNames = clips.map((c, idx) => c.name || `Animation ${idx + 1}`);
+        const initialClip = pickPreferredIdleClip(
+          clips,
+          liveConfigRef.current.activeAnimationClip
+        );
+        const defaultClipName = initialClip
+          ? initialClip.name || clipNames[0] || ''
+          : '';
+
+        if (clips.length > 0 && initialClip) {
+          const mixer = new THREE.AnimationMixer(model);
+          activeMixer = mixer;
+          mixerRef.current = mixer;
+
+          const idleAction = mixer.clipAction(initialClip);
+          idleAction.setLoop(THREE.LoopRepeat, Infinity);
+          idleAction.play();
+          mixer.update(0.016);
+          currentActionRef.current = idleAction;
+          idleActionRef.current = idleAction;
+
+          // When a tap-triggered one-shot action finishes, smoothly crossfade back to idle
+          onMixerFinished = (e) => {
+            const fallbackIdle = idleActionRef.current;
+            if (fallbackIdle && e.action !== fallbackIdle) {
+              fallbackIdle.reset().setLoop(THREE.LoopRepeat, Infinity).setEffectiveWeight(1).play();
+              e.action.crossFadeTo(fallbackIdle, 0.35, true);
+              currentActionRef.current = fallbackIdle;
+            }
+          };
+          mixer.addEventListener('finished', onMixerFinished);
+        }
+
+        onAnimationsLoadedRef.current(clipNames, defaultClipName);
+
+        // Compute full-body portrait framing
+        const box = computeCharacterBounds(model);
+        const rawSize = box.getSize(new THREE.Vector3());
+        const center = box.getCenter(new THREE.Vector3());
+        const safeHeight = Math.max(rawSize.y, 0.001);
+        const targetHeight = 3.2;
+        const baseScale = targetHeight / safeHeight;
+        baseNormalizedScaleRef.current = baseScale;
+
+        const wrapper = new THREE.Group();
+        model.position.set(-center.x, -center.y, -center.z);
+        wrapper.add(model);
+        wrapper.scale.setScalar(baseScale * liveConfigRef.current.modelScale);
+        wrapper.position.set(
+          liveConfigRef.current.modelPosX,
+          liveConfigRef.current.modelPosY,
+          0
+        );
+        modelRoot.add(wrapper);
+
+        const scaledSize = new THREE.Vector3(
+          Math.max(rawSize.x * baseScale, 1.0),
+          Math.max(rawSize.y * baseScale, 2.2),
+          Math.max(rawSize.z * baseScale, 1.0)
+        );
+        framedSizeRef.current.copy(scaledSize);
+
+        if (cameraRef.current && controlsRef.current) {
+          const pose = computePortraitCameraPose(cameraRef.current, scaledSize);
+          cameraRef.current.position.copy(pose.position);
+          controlsRef.current.target.copy(pose.target);
+          controlsRef.current.update();
+        }
+
+        setLoadProgress(null);
+        setLoadError(null);
+      },
+      (progressEvent) => {
+        if (cancelled) return;
+        if (progressEvent.total > 0) {
+          const pct = Math.min(99, Math.round((progressEvent.loaded / progressEvent.total) * 100));
+          setLoadProgress(pct);
+        }
+      },
+      () => {
+        dracoLoader.dispose();
+        if (cancelled) return;
+        setLoadProgress(null);
+        setLoadError(`Could not load ${glbEntry.fileName}`);
+        onAnimationsLoadedRef.current([], '');
+      }
+    );
+
+    return () => {
+      cancelled = true;
+      if (activeMixer && onMixerFinished) {
+        activeMixer.removeEventListener('finished', onMixerFinished);
+      }
+    };
+  }, [activeModelId, availableGlbModels]);
+
+  // 3. Switch looping animation clip smoothly with crossfade
+  useEffect(() => {
+    const mixer = mixerRef.current;
+    const clips = clipsRef.current;
+    if (!mixer || clips.length === 0) return;
+
+    const targetClip = pickPreferredIdleClip(clips, activeAnimationClip);
+    if (!targetClip) return;
+
+    const nextAction = mixer.clipAction(targetClip);
+    idleActionRef.current = nextAction;
+    if (currentActionRef.current === nextAction) return;
+
+    nextAction.reset().setLoop(THREE.LoopRepeat, Infinity).setEffectiveWeight(1).play();
+    if (currentActionRef.current) {
+      currentActionRef.current.crossFadeTo(nextAction, 0.35, true);
+    }
+    currentActionRef.current = nextAction;
+  }, [activeAnimationClip]);
+
+  // 4. Live-update character scale & X/Y position without reloading GLB
+  useEffect(() => {
+    const modelRoot = modelRootRef.current;
+    if (!modelRoot) return;
+    const wrapper = modelRoot.children[0];
+    if (wrapper) {
+      wrapper.scale.setScalar(baseNormalizedScaleRef.current * modelScale);
+      wrapper.position.set(modelPosX, modelPosY, 0);
+    }
+  }, [modelScale, modelPosX, modelPosY]);
+
+  // 5. Live-update studio lighting preset & brightness
+  useEffect(() => {
+    const rig = lightRigRef.current;
+    if (!rig) return;
+    const preset = LIGHTING_PRESETS[lightingPreset] ?? LIGHTING_PRESETS.studio;
+    const mult = Math.max(0.4, Math.min(2.0, lightBrightness));
+
+    rig.hemi.color.setHex(preset.hemiSky);
+    rig.hemi.groundColor.setHex(preset.hemiGround);
+    rig.hemi.intensity = preset.hemiIntensity * mult;
+
+    rig.key.color.setHex(preset.keyColor);
+    rig.key.intensity = preset.keyIntensity * mult;
+
+    rig.fill.color.setHex(preset.fillColor);
+    rig.fill.intensity = preset.fillIntensity * mult;
+
+    rig.rim.color.setHex(preset.rimColor);
+    rig.rim.intensity = preset.rimIntensity * mult;
+
+    rig.renderer.toneMappingExposure = preset.exposure * (0.75 + 0.25 * mult);
+  }, [lightingPreset, lightBrightness]);
+
+  // 6. Trigger one-shot action animation when user presses "Trigger Action" button
+  useEffect(() => {
+    if (triggerActionSignal === 0) return;
+    triggerInteractiveActionRef.current();
+  }, [triggerActionSignal]);
+
+  // 7. Reset camera to optimal portrait full-body framing
+  useEffect(() => {
+    if (resetSignal === 0) return;
+    if (cameraRef.current && controlsRef.current) {
+      const pose = computePortraitCameraPose(cameraRef.current, framedSizeRef.current);
+      cameraRef.current.position.copy(pose.position);
+      controlsRef.current.target.copy(pose.target);
+      controlsRef.current.update();
+    }
+  }, [resetSignal]);
 
   return (
-    <div
-      ref={containerRef}
-      className="absolute inset-0 w-full h-full pointer-events-auto z-0 overflow-hidden"
-      style={{ touchAction: 'none' }}
-    />
+    <div className="absolute inset-0 z-10 w-full h-full overflow-hidden">
+      {/* Isolated empty mount node for transparent Three.js WebGL canvas */}
+      <div
+        ref={mountRef}
+        className="w-full h-full pointer-events-auto cursor-grab active:cursor-grabbing"
+        style={{ touchAction: 'none' }}
+      />
+
+      {/* Minimal loading overlay while GLB streams in */}
+      {loadProgress !== null && (
+        <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+          <div className="px-4 py-3 rounded-2xl bg-slate-950/75 border border-white/15 text-slate-100 flex items-center gap-3 shadow-xl">
+            <div className="w-4 h-4 rounded-full border-2 border-cyan-400 border-t-transparent animate-spin" />
+            <span className="text-xs font-medium tracking-wide">
+              Loading 3D character {loadProgress}%
+            </span>
+          </div>
+        </div>
+      )}
+
+      {/* Graceful fallback if WebGL context is lost or model fails */}
+      {(loadError || contextLost) && (
+        <div className="absolute inset-x-6 top-1/2 -translate-y-1/2 flex justify-center pointer-events-none">
+          <div className="px-4 py-3 rounded-2xl bg-slate-950/85 border border-amber-400/30 text-amber-200 text-xs text-center shadow-xl">
+            {contextLost ? 'Restoring 3D graphics context...' : loadError}
+          </div>
+        </div>
+      )}
+    </div>
   );
 };

@@ -1,0 +1,13 @@
+import { WallpaperPreset } from '../types';
+
+export const DEFAULT_WALLPAPER: WallpaperPreset = {
+  id: 'lotus-sanctuary',
+  name: 'Lotus Sanctuary',
+  subtitle: 'Default celestial background',
+  type: 'image',
+  value: '/src/assets/images/wallpaper_lotus_sanctuary_1796633826190.jpg',
+};
+
+export const WALLPAPER_PRESETS: WallpaperPreset[] = [DEFAULT_WALLPAPER];
+
+export const LAUNCHER_ICON_URL = '/src/assets/images/rider_launcher_icon_1796633828057.jpg';
