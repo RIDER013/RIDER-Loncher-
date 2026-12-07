@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -223,16 +223,6 @@ export const ThreeBackground = forwardRef<ThreeBackgroundHandle, ThreeBackground
     modelPosX,
     modelPosY,
   });
-  liveConfigRef.current = {
-    animationSpeed,
-    isPlayingAnimation,
-    activeAnimationClip,
-    tapToAnimate,
-    autoRotate,
-    modelScale,
-    modelPosX,
-    modelPosY,
-  };
 
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const controlsRef = useRef<OrbitControls | null>(null);
@@ -244,11 +234,40 @@ export const ThreeBackground = forwardRef<ThreeBackgroundHandle, ThreeBackground
   const idleActionRef = useRef<THREE.AnimationAction | null>(null);
   const baseNormalizedScaleRef = useRef<number>(1);
   const framedSizeRef = useRef<THREE.Vector3>(new THREE.Vector3(1.6, 3.2, 1.4));
+  const turntableGroupRef = useRef<THREE.Group | null>(null);
 
   const onAnimationsLoadedRef = useRef(onAnimationsLoaded);
-  onAnimationsLoadedRef.current = onAnimationsLoaded;
   const onActionTriggeredRef = useRef(onActionTriggered);
-  onActionTriggeredRef.current = onActionTriggered;
+
+  useEffect(() => {
+    liveConfigRef.current = {
+      animationSpeed,
+      isPlayingAnimation,
+      activeAnimationClip,
+      tapToAnimate,
+      autoRotate,
+      modelScale,
+      modelPosX,
+      modelPosY,
+    };
+  }, [
+    animationSpeed,
+    isPlayingAnimation,
+    activeAnimationClip,
+    tapToAnimate,
+    autoRotate,
+    modelScale,
+    modelPosX,
+    modelPosY,
+  ]);
+
+  useEffect(() => {
+    onAnimationsLoadedRef.current = onAnimationsLoaded;
+  }, [onAnimationsLoaded]);
+
+  useEffect(() => {
+    onActionTriggeredRef.current = onActionTriggered;
+  }, [onActionTriggered]);
 
   useImperativeHandle(
     ref,
@@ -265,9 +284,7 @@ export const ThreeBackground = forwardRef<ThreeBackgroundHandle, ThreeBackground
     []
   );
 
-  // Helper to play a one-shot action clip (e.g. city_action) and smoothly return to idle
-  const triggerInteractiveActionRef = useRef<() => void>(() => {});
-  triggerInteractiveActionRef.current = () => {
+  const triggerInteractiveAction = useCallback(() => {
     const mixer = mixerRef.current;
     const clips = clipsRef.current;
     if (!mixer || clips.length === 0) return;
@@ -291,7 +308,12 @@ export const ThreeBackground = forwardRef<ThreeBackgroundHandle, ThreeBackground
     }
     currentActionRef.current = nextAction;
     onActionTriggeredRef.current?.(actionClip.name || 'Action');
-  };
+  }, []);
+
+  const triggerInteractiveActionRef = useRef(triggerInteractiveAction);
+  useEffect(() => {
+    triggerInteractiveActionRef.current = triggerInteractiveAction;
+  }, [triggerInteractiveAction]);
 
   // 1. Initialize transparent WebGLRenderer, Studio Light Rig, OrbitControls, and Tap Raycasting
   useEffect(() => {
@@ -363,29 +385,25 @@ export const ThreeBackground = forwardRef<ThreeBackgroundHandle, ThreeBackground
     scene.add(modelRoot);
     modelRootRef.current = modelRoot;
 
-    // Multi-touch controls: 1-finger rotate, 2-finger pan/move, pinch-to-zoom
+    // Turntable controls: camera stays fixed, 1-finger drag spins character in place around its center axis, pinch zooms
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.target.set(0, 0, 0);
     controls.enableDamping = true;
     controls.dampingFactor = 0.08;
-    controls.enableRotate = true;
+    controls.enableRotate = false;
     controls.enableZoom = true;
     controls.enablePan = false;
-    controls.minPolarAngle = Math.PI / 2;
-    controls.maxPolarAngle = Math.PI / 2;
-    controls.screenSpacePanning = false;
     controls.minDistance = 1.4;
     controls.maxDistance = 14;
-    controls.rotateSpeed = 0.85;
     controls.zoomSpeed = 0.95;
-    controls.touches = {
-      ONE: THREE.TOUCH.ROTATE,
-      TWO: THREE.TOUCH.DOLLY_PAN,
-    };
     controls.update();
     controlsRef.current = controls;
 
-    // Tap-on-character detection (distinguished cleanly from drag/rotate)
+    let isDragging = false;
+    let targetRotationY = 0;
+    let currentRotationY = 0;
+
+    // Tap-on-character & turntable drag detection
     const raycaster = new THREE.Raycaster();
     const pointerNdc = new THREE.Vector2();
     let downX = 0;
@@ -397,9 +415,23 @@ export const ThreeBackground = forwardRef<ThreeBackgroundHandle, ThreeBackground
       downX = e.clientX;
       downY = e.clientY;
       downTime = performance.now();
+      isDragging = false;
+    };
+
+    const onPointerMove = (e: PointerEvent) => {
+      if (e.buttons === 0 && e.pointerType === 'mouse') return;
+      const dx = e.clientX - downX;
+      const dy = e.clientY - downY;
+      if (Math.hypot(dx, dy) > 4) {
+        isDragging = true;
+        targetRotationY += dx * 0.007;
+        downX = e.clientX;
+        downY = e.clientY;
+      }
     };
 
     const onPointerUp = (e: PointerEvent) => {
+      if (isDragging) return;
       if (!liveConfigRef.current.tapToAnimate) return;
       const dx = e.clientX - downX;
       const dy = e.clientY - downY;
@@ -418,6 +450,7 @@ export const ThreeBackground = forwardRef<ThreeBackgroundHandle, ThreeBackground
     };
 
     renderer.domElement.addEventListener('pointerdown', onPointerDown);
+    renderer.domElement.addEventListener('pointermove', onPointerMove);
     renderer.domElement.addEventListener('pointerup', onPointerUp);
 
     const handleContextLost = (e: Event) => {
@@ -462,8 +495,14 @@ export const ThreeBackground = forwardRef<ThreeBackgroundHandle, ThreeBackground
       const delta = Math.min(clock.getDelta(), 0.05);
       const cfg = liveConfigRef.current;
 
-      controls.autoRotate = cfg.autoRotate;
-      controls.autoRotateSpeed = 1.4 * Math.max(cfg.animationSpeed, 0.2);
+      if (cfg.autoRotate && !isDragging) {
+        targetRotationY += 0.01 * Math.max(cfg.animationSpeed, 0.2);
+      }
+      if (turntableGroupRef.current) {
+        currentRotationY += (targetRotationY - currentRotationY) * 0.12;
+        turntableGroupRef.current.rotation.y = currentRotationY;
+      }
+
       controls.update();
 
       if (mixerRef.current) {
@@ -482,6 +521,7 @@ export const ThreeBackground = forwardRef<ThreeBackgroundHandle, ThreeBackground
       cancelAnimationFrame(rafId);
       resizeObserver.disconnect();
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
+      renderer.domElement.removeEventListener('pointermove', onPointerMove);
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
       renderer.domElement.removeEventListener('webglcontextlost', handleContextLost);
       renderer.domElement.removeEventListener('webglcontextrestored', handleContextRestored);
