@@ -1,0 +1,6 @@
+{
+  "name": "RIDER Launcher",
+  "description": "A modern Android home screen launcher with interactive 3D model backgrounds, app drawer, and customization.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
