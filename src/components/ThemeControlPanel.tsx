@@ -110,7 +110,7 @@ export const ThemeControlPanel: React.FC<ThemeControlPanelProps> = ({
               </div>
             )}
 
-            {/* CHARACTER TAB: Clean Text-Only Cards (Maya / NYX) */}
+            {/* CHARACTER TAB: Clean Text-Only Cards (Maya) */}
             {activeTab === 'character' && (
               <div className="flex flex-col gap-2.5">
                 <div className="grid grid-cols-2 gap-2">

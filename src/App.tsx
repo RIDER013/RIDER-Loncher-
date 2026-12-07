@@ -31,23 +31,20 @@ const PREFERRED_DEFAULT_GLB = 'glb:hero_guinevere_lotus_lobby.glb';
 
 const CHARACTER_NAMES: Record<string, string> = {
   'hero_guinevere_lotus_lobby.glb': 'Maya',
-  'hero_vexana_old_model_lobby.glb': 'NYX',
 };
 
 const ROOT_GLB_MODELS: CharacterModelEntry[] = (() => {
-  const discovered: CharacterModelEntry[] = DISCOVERED_GLB_MODELS.map((m) => ({
-    id: m.id,
-    name: CHARACTER_NAMES[m.fileName.toLowerCase()] ?? m.name,
-    fileName: m.fileName,
-    url: m.url,
-    source: m.source,
-    sizeBytes: m.sizeBytes,
-  }));
-  return discovered.sort((a, b) => {
-    if (a.id === PREFERRED_DEFAULT_GLB) return -1;
-    if (b.id === PREFERRED_DEFAULT_GLB) return 1;
-    return a.name.localeCompare(b.name);
-  });
+  const discovered: CharacterModelEntry[] = DISCOVERED_GLB_MODELS
+    .filter((m) => !m.fileName.toLowerCase().includes('vexana'))
+    .map((m) => ({
+      id: m.id,
+      name: 'Maya',
+      fileName: m.fileName,
+      url: m.url,
+      source: m.source,
+      sizeBytes: m.sizeBytes,
+    }));
+  return discovered;
 })();
 
 const DEFAULT_MODEL_ID =
