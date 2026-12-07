@@ -95,6 +95,10 @@ jobs:
               xml = xml.replace("<application", `${headerInsert}\n\n    <application`);
             }
 
+            if (!xml.includes("android:hardwareAccelerated")) {
+              xml = xml.replace("<application", "<application\n        android:hardwareAccelerated=\"true\"");
+            }
+
             if (!xml.includes("LiveWallpaperService")) {
               const serviceBlock = [
                 "        <service",

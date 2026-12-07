@@ -23,6 +23,7 @@ import { ThemeControlPanel } from './components/ThemeControlPanel';
 import {
   applyThemeWallpaper,
   loadNativeLiveConfig,
+  readNativeLiveConfigSync,
 } from './native/wallpaperBridge';
 import { ChevronLeft, Monitor, Smartphone } from 'lucide-react';
 
@@ -54,6 +55,25 @@ const DEFAULT_MODEL_ID =
   ROOT_GLB_MODELS[0]?.id ??
   PREFERRED_DEFAULT_GLB;
 
+function resolveModelId(candidate: string | null | undefined): string | null {
+  if (!candidate) return null;
+  const trimmed = candidate.trim();
+  if (!trimmed) return null;
+  const lower = trimmed.toLowerCase();
+
+  const match = ROOT_GLB_MODELS.find(
+    (m) =>
+      m.id.toLowerCase() === lower ||
+      m.fileName.toLowerCase() === lower ||
+      m.name.toLowerCase() === lower
+  );
+  if (match) return match.id;
+  if (trimmed.startsWith('glb:') || trimmed.startsWith('upload:')) {
+    return trimmed;
+  }
+  return null;
+}
+
 const DEFAULT_SETTINGS: ThemeSettings = {
   activeModel: DEFAULT_MODEL_ID,
   animationSpeed: 1.0,
@@ -80,37 +100,83 @@ const PREVIEW_TARGETS: { id: WallpaperTarget; label: string }[] = [
 ];
 
 export default function App() {
-  const isLiveWallpaperMode = useMemo(() => {
-    if (typeof window === 'undefined') return false;
-    return new URLSearchParams(window.location.search).get('liveWallpaper') === '1';
+  const { isLiveWallpaperMode, urlModelParam } = useMemo(() => {
+    if (typeof window === 'undefined') {
+      return { isLiveWallpaperMode: false, urlModelParam: null as string | null };
+    }
+    const params = new URLSearchParams(window.location.search);
+    const wallpaperMode =
+      params.get('wallpaperMode') === '1' || params.get('liveWallpaper') === '1';
+    return {
+      isLiveWallpaperMode: wallpaperMode,
+      urlModelParam: params.get('model'),
+    };
   }, []);
 
   const [settings, setSettings] = useState<ThemeSettings>(() => {
+    let base: ThemeSettings = { ...DEFAULT_SETTINGS };
+
     try {
       const saved = localStorage.getItem('rider_3d_theme_settings');
-      if (!saved) return DEFAULT_SETTINGS;
-      const parsed = JSON.parse(saved) as Partial<ThemeSettings>;
-      const merged: ThemeSettings = { ...DEFAULT_SETTINGS, ...parsed };
-      if (
-        !merged.activeModel ||
-        (!merged.activeModel.startsWith('glb:') && !merged.activeModel.startsWith('upload:'))
-      ) {
-        merged.activeModel = DEFAULT_MODEL_ID;
-        merged.activeAnimationClip = '';
+      if (saved) {
+        const parsed = JSON.parse(saved) as Partial<ThemeSettings>;
+        base = { ...base, ...parsed };
       }
-      if (merged.wallpaperId !== DEFAULT_WALLPAPER.id && merged.wallpaperId !== 'custom') {
-        merged.wallpaperId = DEFAULT_WALLPAPER.id;
-      }
-      merged.isPlayingAnimation = true;
-      merged.tapToAnimate = true;
-      return merged;
     } catch {
-      return DEFAULT_SETTINGS;
+      // Ignore storage read errors
     }
+
+    if (isLiveWallpaperMode) {
+      const { config } = readNativeLiveConfigSync();
+      if (config) {
+        const nativeModel =
+          resolveModelId(config.activeModel) ??
+          resolveModelId(config.activeModelFileName) ??
+          resolveModelId(config.activeModelName);
+        base = {
+          ...base,
+          activeModel: nativeModel ?? base.activeModel,
+          wallpaperId: config.wallpaperId ?? base.wallpaperId,
+          wallpaperDim: config.wallpaperDim ?? base.wallpaperDim,
+          modelScale: config.modelScale ?? base.modelScale,
+          modelPosX: config.modelPosX ?? base.modelPosX,
+          modelPosY: config.modelPosY ?? base.modelPosY,
+          lightingPreset: config.lightingPreset ?? base.lightingPreset,
+          lightBrightness: config.lightBrightness ?? base.lightBrightness,
+          animationSpeed: config.animationSpeed ?? base.animationSpeed,
+          autoRotate: config.autoRotate ?? base.autoRotate,
+          activeAnimationClip: config.activeAnimationClip ?? base.activeAnimationClip,
+        };
+      }
+
+      const queryModel = resolveModelId(urlModelParam);
+      if (queryModel) {
+        base.activeModel = queryModel;
+      }
+    }
+
+    if (
+      !base.activeModel ||
+      (!base.activeModel.startsWith('glb:') && !base.activeModel.startsWith('upload:'))
+    ) {
+      base.activeModel = DEFAULT_MODEL_ID;
+      base.activeAnimationClip = '';
+    }
+    if (base.wallpaperId !== DEFAULT_WALLPAPER.id && base.wallpaperId !== 'custom') {
+      base.wallpaperId = DEFAULT_WALLPAPER.id;
+    }
+    base.isPlayingAnimation = true;
+    base.tapToAnimate = true;
+    return base;
   });
 
   const [uploadedGlbs, setUploadedGlbs] = useState<CharacterModelEntry[]>([]);
-  const [customWallpaperUrl, setCustomWallpaperUrl] = useState<string | null>(null);
+  const [customWallpaperUrl, setCustomWallpaperUrl] = useState<string | null>(() => {
+    if (isLiveWallpaperMode) {
+      return readNativeLiveConfigSync().customWallpaperDataUrl;
+    }
+    return null;
+  });
   const [reset3dSignal, setReset3dSignal] = useState(0);
 
   const [viewMode, setViewMode] = useState<'customize' | 'preview'>('customize');
@@ -143,9 +209,13 @@ export default function App() {
         const { config, customWallpaperDataUrl } = await loadNativeLiveConfig();
         if (!active) return;
         if (config) {
+          const nativeModel =
+            resolveModelId(config.activeModel) ??
+            resolveModelId(config.activeModelFileName) ??
+            resolveModelId(config.activeModelName);
           setSettings((prev) => ({
             ...prev,
-            activeModel: config.activeModel ?? prev.activeModel,
+            activeModel: nativeModel ?? prev.activeModel,
             wallpaperId: config.wallpaperId ?? prev.wallpaperId,
             wallpaperDim: config.wallpaperDim ?? prev.wallpaperDim,
             modelScale: config.modelScale ?? prev.modelScale,
@@ -162,6 +232,10 @@ export default function App() {
         }
         if (customWallpaperDataUrl) {
           setCustomWallpaperUrl(customWallpaperDataUrl);
+          return;
+        }
+        if (config && config.wallpaperId !== 'custom') {
+          setCustomWallpaperUrl(null);
           return;
         }
       }

@@ -8,6 +8,7 @@ import { ThemeSettings, WallpaperTarget } from '../types';
 
 export interface LiveThemePayload {
   activeModel: string;
+  activeModelName: string;
   activeModelFileName: string;
   wallpaperId: string;
   wallpaperDim: number;
@@ -25,6 +26,10 @@ export interface LiveThemePayload {
 interface RiderWallpaperPlugin {
   saveThemeConfig(options: {
     configJson: string;
+    activeModel?: string;
+    activeModelName?: string;
+    activeModelFileName?: string;
+    wallpaperId?: string;
     customWallpaperBase64?: string;
     previewImageBase64?: string;
   }): Promise<{ saved: boolean }>;
@@ -35,6 +40,10 @@ interface RiderWallpaperPlugin {
   openLiveWallpaperSetter(options: {
     target: WallpaperTarget;
     configJson: string;
+    activeModel?: string;
+    activeModelName?: string;
+    activeModelFileName?: string;
+    wallpaperId?: string;
     customWallpaperBase64?: string;
     previewImageBase64?: string;
   }): Promise<{ launched: boolean; target: WallpaperTarget }>;
@@ -44,12 +53,18 @@ interface RiderWallpaperPlugin {
   }>;
 }
 
+interface RiderNativeBridgeInterface {
+  getConfigJson?: () => string;
+  getCustomWallpaperDataUrl?: () => string;
+}
+
 const RiderWallpaper = registerPlugin<RiderWallpaperPlugin>('RiderWallpaper');
 
 declare global {
   interface Window {
     __RIDER_LIVE_CONFIG__?: Partial<LiveThemePayload>;
     __RIDER_LIVE_WALLPAPER__?: string;
+    RiderNativeBridge?: RiderNativeBridgeInterface;
   }
 }
 
@@ -75,7 +90,7 @@ function loadImage(src: string): Promise<HTMLImageElement> {
 
 /**
  * Composites the active background wallpaper, vignette, user dim scrim, and the
- * live 3D WebGL canvas into a single crisp frame matching the on-screen preview.
+ * live 3D WebGL canvas into a single crisp frame for fallback startup display.
  */
 export async function composeWallpaperFrame(options: {
   wallpaperSrc: string;
@@ -84,11 +99,14 @@ export async function composeWallpaperFrame(options: {
 }): Promise<string> {
   const { wallpaperSrc, dimOpacity, threeCanvas } = options;
 
-  const srcW = threeCanvas?.width || Math.round(window.innerWidth * Math.min(window.devicePixelRatio || 1, 2));
-  const srcH = threeCanvas?.height || Math.round(window.innerHeight * Math.min(window.devicePixelRatio || 1, 2));
+  const srcW =
+    threeCanvas?.width ||
+    Math.round(window.innerWidth * Math.min(window.devicePixelRatio || 1, 2));
+  const srcH =
+    threeCanvas?.height ||
+    Math.round(window.innerHeight * Math.min(window.devicePixelRatio || 1, 2));
 
-  // Keep output sharp for phone screens while staying fast over the Capacitor bridge
-  const maxDim = 1600;
+  const maxDim = 1440;
   const scale = Math.min(1, maxDim / Math.max(srcW, srcH, 1));
   const outW = Math.max(360, Math.round(srcW * scale));
   const outH = Math.max(640, Math.round(srcH * scale));
@@ -102,11 +120,9 @@ export async function composeWallpaperFrame(options: {
     throw new Error('Could not create composition canvas.');
   }
 
-  // 1. Base slate background
   ctx.fillStyle = '#020617';
   ctx.fillRect(0, 0, outW, outH);
 
-  // 2. Draw background wallpaper using object-cover center crop
   try {
     const bgImg = await loadImage(wallpaperSrc);
     const imgRatio = bgImg.naturalWidth / Math.max(bgImg.naturalHeight, 1);
@@ -132,7 +148,6 @@ export async function composeWallpaperFrame(options: {
     // Keep clean slate fallback if wallpaper fails to decode
   }
 
-  // 3. Atmospheric top/bottom vignette matching WallpaperLayer
   const vignette = ctx.createLinearGradient(0, 0, 0, outH);
   vignette.addColorStop(0, 'rgba(2, 6, 23, 0.45)');
   vignette.addColorStop(0.24, 'rgba(2, 6, 23, 0.06)');
@@ -141,26 +156,30 @@ export async function composeWallpaperFrame(options: {
   ctx.fillStyle = vignette;
   ctx.fillRect(0, 0, outW, outH);
 
-  // 4. User-configured dim scrim
   const clampedDim = Math.max(0, Math.min(0.75, dimOpacity));
   if (clampedDim > 0) {
     ctx.fillStyle = `rgba(2, 6, 23, ${clampedDim})`;
     ctx.fillRect(0, 0, outW, outH);
   }
 
-  // 5. Composite transparent 3D character render on top
   if (threeCanvas && threeCanvas.width > 0 && threeCanvas.height > 0) {
     ctx.drawImage(threeCanvas, 0, 0, outW, outH);
   }
 
-  return outCanvas.toDataURL('image/jpeg', 0.94);
+  return outCanvas.toDataURL('image/jpeg', 0.92);
 }
 
 export interface ApplyWallpaperResult {
-  mode: 'native-lock' | 'native-live' | 'web-preview';
+  mode: 'native-live' | 'web-preview';
   message: string;
 }
 
+/**
+ * Persists the complete 3D character, gallery wallpaper, pose, and lighting
+ * configuration into native SharedPreferences via WallpaperPlugin, then launches
+ * Android's real Live Wallpaper chooser (ACTION_CHANGE_LIVE_WALLPAPER) pointing
+ * directly to LiveWallpaperService for Lock, Home, or Both.
+ */
 export async function applyThemeWallpaper(options: {
   target: WallpaperTarget;
   settings: ThemeSettings;
@@ -182,6 +201,7 @@ export async function applyThemeWallpaper(options: {
 
   const payload: LiveThemePayload = {
     activeModel: settings.activeModel,
+    activeModelName,
     activeModelFileName,
     wallpaperId: settings.wallpaperId,
     wallpaperDim: settings.wallpaperDim,
@@ -197,12 +217,30 @@ export async function applyThemeWallpaper(options: {
   };
 
   const configJson = JSON.stringify(payload);
-  const frameDataUrl = await composeWallpaperFrame({
-    wallpaperSrc,
-    dimOpacity: settings.wallpaperDim,
-    threeCanvas,
-  });
-  const previewImageBase64 = stripDataUrlPrefix(frameDataUrl);
+
+  // Also keep localStorage immediately synchronized for https://localhost/?wallpaperMode=1
+  try {
+    localStorage.setItem('rider_3d_theme_settings', JSON.stringify({
+      ...settings,
+      appliedTarget: target,
+      appliedAt: new Date().toISOString(),
+    }));
+  } catch {
+    // Ignore storage quota errors
+  }
+
+  let previewImageBase64: string | undefined;
+  try {
+    const frameDataUrl = await composeWallpaperFrame({
+      wallpaperSrc,
+      dimOpacity: settings.wallpaperDim,
+      threeCanvas,
+    });
+    previewImageBase64 = stripDataUrlPrefix(frameDataUrl);
+  } catch {
+    previewImageBase64 = undefined;
+  }
+
   const customWallpaperBase64 =
     settings.wallpaperId === 'custom' && customWallpaperUrl
       ? stripDataUrlPrefix(customWallpaperUrl)
@@ -217,60 +255,86 @@ export async function applyThemeWallpaper(options: {
         : 'Home & Lock screen';
     return {
       mode: 'web-preview',
-      message: `${activeModelName} saved for ${label}. Install the Android APK to apply natively.`,
+      message: `${activeModelName} saved for ${label}. Install the Android APK to apply as a live 3D wallpaper.`,
     };
   }
 
-  // Persist active 3D scene settings and fallback snapshot into Android storage
+  // 1. Save full config + custom gallery photo into native SharedPreferences FIRST
   await RiderWallpaper.saveThemeConfig({
     configJson,
+    activeModel: settings.activeModel,
+    activeModelName,
+    activeModelFileName,
+    wallpaperId: settings.wallpaperId,
     customWallpaperBase64,
     previewImageBase64,
   });
 
-  // Confirmed Hybrid Behavior:
-  // - Lock: Instant high-res 3D render applied directly via WallpaperManager (FLAG_LOCK)
-  // - Home / Both: Launch Android's real Live Wallpaper setter targeting LiveWallpaperService
-  if (target === 'lock') {
-    if (!previewImageBase64) {
-      throw new Error('Could not capture 3D frame for Lock screen.');
-    }
-    await RiderWallpaper.setStaticWallpaper({
-      target: 'lock',
-      imageBase64: previewImageBase64,
-    });
-    return {
-      mode: 'native-lock',
-      message: `${activeModelName} applied to your Lock screen.`,
-    };
-  }
-
+  // 2. Launch Android's native Live Wallpaper preview/setter pointing to LiveWallpaperService
   await RiderWallpaper.openLiveWallpaperSetter({
     target,
     configJson,
+    activeModel: settings.activeModel,
+    activeModelName,
+    activeModelFileName,
+    wallpaperId: settings.wallpaperId,
     customWallpaperBase64,
     previewImageBase64,
   });
 
   return {
     mode: 'native-live',
-    message:
-      target === 'home'
-        ? `Confirm ${activeModelName} in Android Live Wallpaper for your Home screen.`
-        : `Confirm ${activeModelName} in Android Live Wallpaper for Home & Lock.`,
+    message: `Tap "Set wallpaper" in Android preview to apply live 3D ${activeModelName}.`,
   };
+}
+
+/**
+ * Synchronously reads injected native Android SharedPreferences config when running
+ * inside LiveWallpaperService's WebView (?wallpaperMode=1).
+ */
+export function readNativeLiveConfigSync(): {
+  config: Partial<LiveThemePayload> | null;
+  customWallpaperDataUrl: string | null;
+} {
+  if (typeof window === 'undefined') {
+    return { config: null, customWallpaperDataUrl: null };
+  }
+
+  let config: Partial<LiveThemePayload> | null = window.__RIDER_LIVE_CONFIG__ ?? null;
+  let customWallpaperDataUrl: string | null = window.__RIDER_LIVE_WALLPAPER__ ?? null;
+
+  try {
+    if (!config && window.RiderNativeBridge?.getConfigJson) {
+      const raw = window.RiderNativeBridge.getConfigJson();
+      if (raw && raw.trim().startsWith('{')) {
+        config = JSON.parse(raw) as Partial<LiveThemePayload>;
+      }
+    }
+  } catch {
+    // Ignore malformed JSON
+  }
+
+  try {
+    if (!customWallpaperDataUrl && window.RiderNativeBridge?.getCustomWallpaperDataUrl) {
+      const dataUrl = window.RiderNativeBridge.getCustomWallpaperDataUrl();
+      if (dataUrl && dataUrl.startsWith('data:image/')) {
+        customWallpaperDataUrl = dataUrl;
+      }
+    }
+  } catch {
+    // Ignore bridge read failure
+  }
+
+  return { config, customWallpaperDataUrl };
 }
 
 export async function loadNativeLiveConfig(): Promise<{
   config: Partial<LiveThemePayload> | null;
   customWallpaperDataUrl: string | null;
 }> {
-  // Prefer direct JS injection when hosted inside Android LiveWallpaperService WebView
-  if (typeof window !== 'undefined' && window.__RIDER_LIVE_CONFIG__) {
-    return {
-      config: window.__RIDER_LIVE_CONFIG__,
-      customWallpaperDataUrl: window.__RIDER_LIVE_WALLPAPER__ ?? null,
-    };
+  const syncResult = readNativeLiveConfigSync();
+  if (syncResult.config || syncResult.customWallpaperDataUrl) {
+    return syncResult;
   }
 
   if (!isNativeAndroid()) {

@@ -30,6 +30,11 @@ public class WallpaperPlugin extends Plugin {
 
     public static final String PREFS_NAME = "rider_3d_theme_prefs";
     public static final String KEY_THEME_CONFIG = "theme_config_json";
+    public static final String KEY_ACTIVE_MODEL = "active_model";
+    public static final String KEY_ACTIVE_MODEL_NAME = "active_model_name";
+    public static final String KEY_ACTIVE_MODEL_FILENAME = "active_model_filename";
+    public static final String KEY_WALLPAPER_ID = "wallpaper_id";
+    public static final String KEY_WALLPAPER_TARGET = "wallpaper_target";
     public static final String FILE_CUSTOM_WALLPAPER = "rider_custom_wallpaper.jpg";
     public static final String FILE_PREVIEW_SNAPSHOT = "rider_preview_snapshot.jpg";
     public static final String ACTION_CONFIG_UPDATED = "com.rider.launcher.LIVE_WALLPAPER_CONFIG_UPDATED";
@@ -39,13 +44,28 @@ public class WallpaperPlugin extends Plugin {
     @PluginMethod
     public void saveThemeConfig(PluginCall call) {
         final String configJson = call.getString("configJson", "{}");
+        final String activeModel = call.getString("activeModel", "glb:hero_guinevere_lotus_lobby.glb");
+        final String activeModelName = call.getString("activeModelName", "Maya");
+        final String activeModelFileName = call.getString("activeModelFileName", "hero_guinevere_lotus_lobby.glb");
+        final String wallpaperId = call.getString("wallpaperId", "lotus-sanctuary");
+        final String target = call.getString("target", "both");
         final String customWallpaperBase64 = call.getString("customWallpaperBase64");
         final String previewImageBase64 = call.getString("previewImageBase64");
         final Context context = getContext().getApplicationContext();
 
         executor.execute(() -> {
             try {
-                persistBundle(context, configJson, customWallpaperBase64, previewImageBase64);
+                persistBundle(
+                    context,
+                    configJson,
+                    activeModel,
+                    activeModelName,
+                    activeModelFileName,
+                    wallpaperId,
+                    target,
+                    customWallpaperBase64,
+                    previewImageBase64
+                );
                 JSObject result = new JSObject();
                 result.put("saved", true);
                 call.resolve(result);
@@ -136,13 +156,29 @@ public class WallpaperPlugin extends Plugin {
     public void openLiveWallpaperSetter(PluginCall call) {
         final String target = call.getString("target", "both");
         final String configJson = call.getString("configJson", "{}");
+        final String activeModel = call.getString("activeModel", "glb:hero_guinevere_lotus_lobby.glb");
+        final String activeModelName = call.getString("activeModelName", "Maya");
+        final String activeModelFileName = call.getString("activeModelFileName", "hero_guinevere_lotus_lobby.glb");
+        final String wallpaperId = call.getString("wallpaperId", "lotus-sanctuary");
         final String customWallpaperBase64 = call.getString("customWallpaperBase64");
         final String previewImageBase64 = call.getString("previewImageBase64");
         final Context appContext = getContext().getApplicationContext();
 
         executor.execute(() -> {
             try {
-                persistBundle(appContext, configJson, customWallpaperBase64, previewImageBase64);
+                // Synchronously persist all character, wallpaper, pose, and lighting settings
+                // BEFORE launching Android's Live Wallpaper preview intent.
+                persistBundle(
+                    appContext,
+                    configJson,
+                    activeModel,
+                    activeModelName,
+                    activeModelFileName,
+                    wallpaperId,
+                    target,
+                    customWallpaperBase64,
+                    previewImageBase64
+                );
 
                 Activity activity = getActivity();
                 Runnable launchSetter = () -> {
@@ -188,17 +224,29 @@ public class WallpaperPlugin extends Plugin {
     private void persistBundle(
         Context context,
         String configJson,
+        String activeModel,
+        String activeModelName,
+        String activeModelFileName,
+        String wallpaperId,
+        String target,
         String customWallpaperBase64,
         String previewImageBase64
     ) throws IOException {
         SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
-        prefs.edit().putString(KEY_THEME_CONFIG, configJson).commit();
+        prefs.edit()
+            .putString(KEY_THEME_CONFIG, configJson != null ? configJson : "{}")
+            .putString(KEY_ACTIVE_MODEL, activeModel != null ? activeModel : "glb:hero_guinevere_lotus_lobby.glb")
+            .putString(KEY_ACTIVE_MODEL_NAME, activeModelName != null ? activeModelName : "Maya")
+            .putString(KEY_ACTIVE_MODEL_FILENAME, activeModelFileName != null ? activeModelFileName : "hero_guinevere_lotus_lobby.glb")
+            .putString(KEY_WALLPAPER_ID, wallpaperId != null ? wallpaperId : "lotus-sanctuary")
+            .putString(KEY_WALLPAPER_TARGET, target != null ? target : "both")
+            .commit();
 
         File customFile = new File(context.getFilesDir(), FILE_CUSTOM_WALLPAPER);
         if (customWallpaperBase64 != null && !customWallpaperBase64.isEmpty()) {
             writeBase64ToFile(customFile, customWallpaperBase64);
-        } else if (customFile.exists() && configJson != null && !configJson.contains("\"wallpaperId\":\"custom\"")) {
-            // Clear stale custom photo when Lotus Sanctuary is selected
+        } else if (customFile.exists() && !"custom".equalsIgnoreCase(wallpaperId)) {
+            // Clear stale gallery image when switching back to default Lotus Sanctuary
             //noinspection ResultOfMethodCallIgnored
             customFile.delete();
         }
