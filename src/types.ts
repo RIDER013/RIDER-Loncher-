@@ -19,12 +19,6 @@ export type LightingPreset = 'studio' | 'golden' | 'cyber' | 'moonlight';
 
 export type WallpaperTarget = 'home' | 'lock' | 'both';
 
-export interface ThemePermissions {
-  wallpaper: boolean;
-  storageMedia: boolean;
-  overlayService: boolean;
-}
-
 export interface ThemeSettings {
   activeModel: string;
   animationSpeed: number;

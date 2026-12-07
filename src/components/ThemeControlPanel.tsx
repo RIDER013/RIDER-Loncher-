@@ -14,34 +14,28 @@ import { ChevronDown, ChevronUp } from 'lucide-react';
 
 interface ThemeControlPanelProps {
   settings: ThemeSettings;
-  activeModelName: string;
   onUpdateSettings: (patch: Partial<ThemeSettings>) => void;
   glbModels: CharacterModelEntry[];
   customWallpaperUrl: string | null;
   uploadNotice: string | null;
-  onRequestGlbPick: () => void;
   onDeleteCustomGlb: (id: string) => void;
   onRequestGalleryPick: () => void;
   onClearCustomWallpaper: () => void;
   onResetPose: () => void;
-  onOpenApplyModal: () => void;
 }
 
 type PanelTab = 'character' | 'wallpaper' | 'pose';
 
 export const ThemeControlPanel: React.FC<ThemeControlPanelProps> = ({
   settings,
-  activeModelName,
   onUpdateSettings,
   glbModels,
   customWallpaperUrl,
   uploadNotice,
-  onRequestGlbPick,
   onDeleteCustomGlb,
   onRequestGalleryPick,
   onClearCustomWallpaper,
   onResetPose,
-  onOpenApplyModal,
 }) => {
   const [activeTab, setActiveTab] = useState<PanelTab>('character');
   const [isExpanded, setIsExpanded] = useState(true);
@@ -424,18 +418,6 @@ export const ThemeControlPanel: React.FC<ThemeControlPanelProps> = ({
             )}
           </div>
         )}
-
-        {/* Dynamic Transparent Primary Button: "Set Maya" / "Set NYX" */}
-        <div className="px-3.5 py-2.5 border-t border-white/12">
-          <button
-            type="button"
-            onClick={onOpenApplyModal}
-            className="w-full min-h-[46px] rounded-2xl bg-white/12 hover:bg-white/20 active:scale-[0.99] border border-white/45 text-white font-semibold text-sm tracking-wide flex items-center justify-center transition-all"
-            style={{ textShadow: '0 1px 6px rgba(0,0,0,0.85)' }}
-          >
-            Set {activeModelName}
-          </button>
-        </div>
       </div>
     </div>
   );

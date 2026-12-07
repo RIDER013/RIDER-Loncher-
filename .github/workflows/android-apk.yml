@@ -54,7 +54,16 @@ jobs:
       - name: Sync Capacitor Android project
         run: npx cap sync android
 
-      - name: Inject 3D Live Wallpaper & Media permissions into AndroidManifest.xml
+      - name: Install native Android WallpaperPlugin and LiveWallpaperService
+        run: |
+          mkdir -p android/app/src/main/java/com/rider/launcher
+          mkdir -p android/app/src/main/res/xml
+          cp android-native/WallpaperPlugin.java android/app/src/main/java/com/rider/launcher/WallpaperPlugin.java
+          cp android-native/LiveWallpaperService.java android/app/src/main/java/com/rider/launcher/LiveWallpaperService.java
+          cp android-native/MainActivity.java android/app/src/main/java/com/rider/launcher/MainActivity.java
+          cp android-native/rider_live_wallpaper.xml android/app/src/main/res/xml/rider_live_wallpaper.xml
+
+      - name: Inject 3D Live Wallpaper service and permissions into AndroidManifest.xml
         run: |
           node -e '
             const fs = require("fs");
@@ -77,8 +86,32 @@ jobs:
               .map((p) => `    <uses-permission android:name="${p}" />`)
               .join("\n");
 
-            if (missingPerms) {
-              xml = xml.replace("<application", `${missingPerms}\n\n    <application`);
+            const liveWallpaperFeature = !xml.includes("android.software.live_wallpaper")
+              ? "    <uses-feature android:name=\"android.software.live_wallpaper\" android:required=\"false\" />"
+              : "";
+
+            const headerInsert = [missingPerms, liveWallpaperFeature].filter(Boolean).join("\n");
+            if (headerInsert) {
+              xml = xml.replace("<application", `${headerInsert}\n\n    <application`);
+            }
+
+            if (!xml.includes("LiveWallpaperService")) {
+              const serviceBlock = [
+                "        <service",
+                "            android:name=\".LiveWallpaperService\"",
+                "            android:exported=\"true\"",
+                "            android:label=\"@string/app_name\"",
+                "            android:permission=\"android.permission.BIND_WALLPAPER\">",
+                "            <intent-filter>",
+                "                <action android:name=\"android.service.wallpaper.WallpaperService\" />",
+                "            </intent-filter>",
+                "            <meta-data",
+                "                android:name=\"android.service.wallpaper\"",
+                "                android:resource=\"@xml/rider_live_wallpaper\" />",
+                "        </service>"
+              ].join("\n");
+
+              xml = xml.replace("</application>", `${serviceBlock}\n    </application>`);
             }
 
             fs.writeFileSync(manifestPath, xml, "utf8");

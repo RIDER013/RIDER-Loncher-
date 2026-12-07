@@ -7,7 +7,6 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { DISCOVERED_GLB_MODELS } from 'virtual:glb-models';
 import {
   CharacterModelEntry,
-  ThemePermissions,
   ThemeSettings,
   WallpaperTarget,
 } from './types';
@@ -16,18 +15,16 @@ import {
   deleteCustomGlbModel,
   loadCustomGlbModels,
   loadCustomWallpaper,
-  saveCustomGlbModel,
   saveCustomWallpaper,
 } from './utils/storage';
 import { WallpaperLayer } from './components/WallpaperLayer';
-import { ThreeBackground } from './components/ThreeBackground';
+import { ThreeBackground, ThreeBackgroundHandle } from './components/ThreeBackground';
 import { ThemeControlPanel } from './components/ThemeControlPanel';
-import { ApplyThemeModal } from './components/ApplyThemeModal';
 import {
-  PermissionContextReason,
-  PermissionPromptModal,
-} from './components/PermissionPromptModal';
-import { Monitor, Smartphone } from 'lucide-react';
+  applyThemeWallpaper,
+  loadNativeLiveConfig,
+} from './native/wallpaperBridge';
+import { ChevronLeft, Monitor, Smartphone } from 'lucide-react';
 
 const PREFERRED_DEFAULT_GLB = 'glb:hero_guinevere_lotus_lobby.glb';
 
@@ -76,29 +73,18 @@ const DEFAULT_SETTINGS: ThemeSettings = {
   appliedAt: null,
 };
 
-const DEFAULT_PERMISSIONS: ThemePermissions = {
-  wallpaper: false,
-  storageMedia: false,
-  overlayService: false,
-};
-
-function formatUploadedGlbName(fileName: string): string {
-  const base = fileName.replace(/\.(glb|gltf)$/i, '');
-  const cleaned = base
-    .replace(/^hero_/i, '')
-    .replace(/_lobby$/i, '')
-    .replace(/[_-]+/g, ' ')
-    .trim();
-  return (
-    cleaned
-      .split(/\s+/)
-      .filter(Boolean)
-      .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-      .join(' ') || 'Custom'
-  );
-}
+const PREVIEW_TARGETS: { id: WallpaperTarget; label: string }[] = [
+  { id: 'lock', label: 'Lock' },
+  { id: 'home', label: 'Home' },
+  { id: 'both', label: 'Both' },
+];
 
 export default function App() {
+  const isLiveWallpaperMode = useMemo(() => {
+    if (typeof window === 'undefined') return false;
+    return new URLSearchParams(window.location.search).get('liveWallpaper') === '1';
+  }, []);
+
   const [settings, setSettings] = useState<ThemeSettings>(() => {
     try {
       const saved = localStorage.getItem('rider_3d_theme_settings');
@@ -123,54 +109,78 @@ export default function App() {
     }
   });
 
-  const [permissions, setPermissions] = useState<ThemePermissions>(() => {
-    try {
-      const saved = localStorage.getItem('rider_3d_theme_permissions_v2');
-      return saved
-        ? { ...DEFAULT_PERMISSIONS, ...JSON.parse(saved) }
-        : DEFAULT_PERMISSIONS;
-    } catch {
-      return DEFAULT_PERMISSIONS;
-    }
-  });
-
   const [uploadedGlbs, setUploadedGlbs] = useState<CharacterModelEntry[]>([]);
   const [customWallpaperUrl, setCustomWallpaperUrl] = useState<string | null>(null);
   const [reset3dSignal, setReset3dSignal] = useState(0);
 
-  const [isApplyModalOpen, setIsApplyModalOpen] = useState(false);
-  const [permissionPromptReason, setPermissionPromptReason] =
-    useState<PermissionContextReason | null>(null);
+  const [viewMode, setViewMode] = useState<'customize' | 'preview'>('customize');
+  const [selectedTarget, setSelectedTarget] = useState<WallpaperTarget>('both');
+  const [isApplying, setIsApplying] = useState(false);
+  const [applyFeedback, setApplyFeedback] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
   const [uploadNotice, setUploadNotice] = useState<string | null>(null);
 
   const galleryInputRef = useRef<HTMLInputElement>(null);
-  const glbInputRef = useRef<HTMLInputElement>(null);
+  const threeRef = useRef<ThreeBackgroundHandle>(null);
   const objectUrlsRef = useRef<string[]>([]);
 
   useEffect(() => {
+    if (isLiveWallpaperMode) return;
     try {
       localStorage.setItem('rider_3d_theme_settings', JSON.stringify(settings));
     } catch {
       // Ignore storage quota errors
     }
-  }, [settings]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem('rider_3d_theme_permissions_v2', JSON.stringify(permissions));
-    } catch {
-      // Ignore storage quota errors
-    }
-  }, [permissions]);
+  }, [settings, isLiveWallpaperMode]);
 
   useEffect(() => {
     let active = true;
 
-    loadCustomWallpaper().then((dataUrl) => {
+    const hydrate = async () => {
+      if (isLiveWallpaperMode) {
+        const { config, customWallpaperDataUrl } = await loadNativeLiveConfig();
+        if (!active) return;
+        if (config) {
+          setSettings((prev) => ({
+            ...prev,
+            activeModel: config.activeModel ?? prev.activeModel,
+            wallpaperId: config.wallpaperId ?? prev.wallpaperId,
+            wallpaperDim: config.wallpaperDim ?? prev.wallpaperDim,
+            modelScale: config.modelScale ?? prev.modelScale,
+            modelPosX: config.modelPosX ?? prev.modelPosX,
+            modelPosY: config.modelPosY ?? prev.modelPosY,
+            lightingPreset: config.lightingPreset ?? prev.lightingPreset,
+            lightBrightness: config.lightBrightness ?? prev.lightBrightness,
+            animationSpeed: config.animationSpeed ?? prev.animationSpeed,
+            autoRotate: config.autoRotate ?? prev.autoRotate,
+            activeAnimationClip: config.activeAnimationClip ?? prev.activeAnimationClip,
+            isPlayingAnimation: true,
+            tapToAnimate: true,
+          }));
+        }
+        if (customWallpaperDataUrl) {
+          setCustomWallpaperUrl(customWallpaperDataUrl);
+          return;
+        }
+      }
+
+      const dataUrl = await loadCustomWallpaper();
       if (active && dataUrl) {
         setCustomWallpaperUrl(dataUrl);
       }
-    });
+    };
+
+    void hydrate();
+
+    // Allow Android LiveWallpaperService to push fresh settings without reloading
+    const onNativeConfigUpdate = () => {
+      if (isLiveWallpaperMode) {
+        void hydrate();
+      }
+    };
+    window.addEventListener('rider-live-config-update', onNativeConfigUpdate);
 
     loadCustomGlbModels().then((records) => {
       if (!active) return;
@@ -192,28 +202,31 @@ export default function App() {
 
     return () => {
       active = false;
+      window.removeEventListener('rider-live-config-update', onNativeConfigUpdate);
       for (const url of objectUrlsRef.current) {
         URL.revokeObjectURL(url);
       }
       objectUrlsRef.current = [];
     };
-  }, []);
+  }, [isLiveWallpaperMode]);
 
   const allGlbModels = useMemo<CharacterModelEntry[]>(() => {
     return [...ROOT_GLB_MODELS, ...uploadedGlbs];
   }, [uploadedGlbs]);
 
-  const activeModelName = useMemo(() => {
-    const glb = allGlbModels.find((m) => m.id === settings.activeModel) ?? allGlbModels[0];
-    return glb?.name ?? 'Maya';
+  const activeModelEntry = useMemo(() => {
+    return allGlbModels.find((m) => m.id === settings.activeModel) ?? allGlbModels[0];
   }, [allGlbModels, settings.activeModel]);
+
+  const activeModelName = activeModelEntry?.name ?? 'Maya';
+
+  const activeWallpaperSrc =
+    settings.wallpaperId === 'custom' && customWallpaperUrl
+      ? customWallpaperUrl
+      : DEFAULT_WALLPAPER.value;
 
   const updateSettings = useCallback((patch: Partial<ThemeSettings>) => {
     setSettings((prev) => ({ ...prev, ...patch }));
-  }, []);
-
-  const updatePermissions = useCallback((patch: Partial<ThemePermissions>) => {
-    setPermissions((prev) => ({ ...prev, ...patch }));
   }, []);
 
   const handleAnimationsLoaded = useCallback((clipNames: string[], defaultClip: string) => {
@@ -226,98 +239,10 @@ export default function App() {
     }
   }, []);
 
+  // Direct native file/gallery trigger — zero fake permission modals
   const handleRequestGalleryPick = useCallback(() => {
-    if (!permissions.storageMedia) {
-      setPermissionPromptReason('gallery');
-      return;
-    }
     galleryInputRef.current?.click();
-  }, [permissions.storageMedia]);
-
-  const handleRequestGlbPick = useCallback(() => {
-    if (!permissions.storageMedia) {
-      setPermissionPromptReason('glb');
-      return;
-    }
-    glbInputRef.current?.click();
-  }, [permissions.storageMedia]);
-
-  const handleRequestApplyModal = useCallback(() => {
-    if (!permissions.wallpaper || !permissions.storageMedia || !permissions.overlayService) {
-      setPermissionPromptReason('apply');
-      return;
-    }
-    setIsApplyModalOpen(true);
-  }, [permissions]);
-
-  const handleGrantAndContinue = useCallback(() => {
-    const reason = permissionPromptReason;
-    setPermissions({
-      wallpaper: true,
-      storageMedia: true,
-      overlayService: true,
-    });
-    setPermissionPromptReason(null);
-
-    if (reason === 'gallery') {
-      galleryInputRef.current?.click();
-    } else if (reason === 'glb') {
-      glbInputRef.current?.click();
-    } else if (reason === 'apply') {
-      setIsApplyModalOpen(true);
-    }
-  }, [permissionPromptReason]);
-
-  const handleGlbInputChange = useCallback(
-    async (e: React.ChangeEvent<HTMLInputElement>) => {
-      const file = e.target.files?.[0];
-      e.target.value = '';
-      if (!file) return;
-      if (!file.name.toLowerCase().endsWith('.glb') && !file.name.toLowerCase().endsWith('.gltf')) {
-        setUploadNotice('Please select a valid .glb or .gltf file.');
-        return;
-      }
-      try {
-        setUploadNotice('Loading character...');
-        const buffer = await file.arrayBuffer();
-        const id = `upload:${Date.now()}-${file.name}`;
-        const name = formatUploadedGlbName(file.name);
-        const blob = new Blob([buffer], { type: 'model/gltf-binary' });
-        const url = URL.createObjectURL(blob);
-        objectUrlsRef.current.push(url);
-
-        const entry: CharacterModelEntry = {
-          id,
-          name,
-          fileName: file.name,
-          url,
-          source: 'uploaded',
-          sizeBytes: file.size,
-        };
-
-        await saveCustomGlbModel({
-          id,
-          name,
-          fileName: file.name,
-          sizeBytes: file.size,
-          buffer,
-          addedAt: Date.now(),
-        });
-
-        setUploadedGlbs((prev) => [entry, ...prev]);
-        setSettings((prev) => ({
-          ...prev,
-          activeModel: id,
-          activeAnimationClip: '',
-          isPlayingAnimation: true,
-        }));
-        setUploadNotice(null);
-      } catch {
-        setUploadNotice('Could not read the selected file.');
-      }
-    },
-    []
-  );
+  }, []);
 
   const handleGalleryInputChange = useCallback(
     async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -389,31 +314,100 @@ export default function App() {
     setReset3dSignal((n) => n + 1);
   }, [updateSettings]);
 
-  const handleConfirmApply = useCallback(
-    (target: WallpaperTarget) => {
+  const handleEnterPreview = useCallback(() => {
+    setApplyFeedback(null);
+    setSelectedTarget(settings.appliedTarget ?? 'both');
+    setViewMode('preview');
+  }, [settings.appliedTarget]);
+
+  const handleExitPreview = useCallback(() => {
+    if (isApplying) return;
+    setApplyFeedback(null);
+    setViewMode('customize');
+  }, [isApplying]);
+
+  const handleConfirmDone = useCallback(async () => {
+    if (isApplying) return;
+    setIsApplying(true);
+    setApplyFeedback(null);
+
+    try {
+      const threeCanvas = threeRef.current?.captureCanvas() ?? null;
+      const result = await applyThemeWallpaper({
+        target: selectedTarget,
+        settings,
+        activeModelName,
+        activeModelFileName: activeModelEntry?.fileName ?? 'hero_guinevere_lotus_lobby.glb',
+        wallpaperSrc: activeWallpaperSrc,
+        customWallpaperUrl,
+        threeCanvas,
+      });
+
       updateSettings({
-        appliedTarget: target,
+        appliedTarget: selectedTarget,
         appliedAt: new Date().toISOString(),
       });
-    },
-    [updateSettings]
-  );
+
+      setApplyFeedback({ type: 'success', text: result.message });
+    } catch (err) {
+      const message =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Could not apply wallpaper. Please try again.';
+      setApplyFeedback({ type: 'error', text: message });
+    } finally {
+      setIsApplying(false);
+    }
+  }, [
+    isApplying,
+    selectedTarget,
+    settings,
+    activeModelName,
+    activeModelEntry,
+    activeWallpaperSrc,
+    customWallpaperUrl,
+    updateSettings,
+  ]);
+
+  // Headless Live Wallpaper surface rendered inside Android WallpaperService
+  if (isLiveWallpaperMode) {
+    return (
+      <div className="w-screen h-screen bg-slate-950 overflow-hidden select-none relative">
+        <WallpaperLayer
+          wallpaperId={settings.wallpaperId}
+          customWallpaperUrl={customWallpaperUrl}
+          dimOpacity={settings.wallpaperDim}
+        />
+        <ThreeBackground
+          ref={threeRef}
+          activeModelId={settings.activeModel}
+          availableGlbModels={allGlbModels}
+          animationSpeed={settings.animationSpeed}
+          isPlayingAnimation={true}
+          activeAnimationClip={settings.activeAnimationClip}
+          tapToAnimate={true}
+          autoRotate={settings.autoRotate}
+          modelScale={settings.modelScale}
+          modelPosX={settings.modelPosX}
+          modelPosY={settings.modelPosY}
+          lightingPreset={settings.lightingPreset}
+          lightBrightness={settings.lightBrightness}
+          resetSignal={reset3dSignal}
+          triggerActionSignal={0}
+          onAnimationsLoaded={handleAnimationsLoaded}
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="w-screen h-screen bg-slate-950 flex flex-col items-center justify-center overflow-hidden font-sans select-none relative">
-      {/* Hidden native file inputs for Phone Gallery & Custom .glb */}
+      {/* Direct native file/gallery input */}
       <input
         ref={galleryInputRef}
         type="file"
         accept="image/*"
         onChange={handleGalleryInputChange}
-        className="hidden"
-      />
-      <input
-        ref={glbInputRef}
-        type="file"
-        accept=".glb,.gltf"
-        onChange={handleGlbInputChange}
         className="hidden"
       />
 
@@ -455,6 +449,7 @@ export default function App() {
 
         {/* LAYER 2: Full-Screen Touchable 3D Character (.glb) */}
         <ThreeBackground
+          ref={threeRef}
           activeModelId={settings.activeModel}
           availableGlbModels={allGlbModels}
           animationSpeed={settings.animationSpeed}
@@ -472,44 +467,103 @@ export default function App() {
           onAnimationsLoaded={handleAnimationsLoaded}
         />
 
-        {/* LAYER 3: Clean Bottom-Only Transparent Controls (No Top Header Bar) */}
-        <div className="relative z-20 w-full h-full flex flex-col justify-end pointer-events-none">
-          <ThemeControlPanel
-            settings={settings}
-            activeModelName={activeModelName}
-            onUpdateSettings={updateSettings}
-            glbModels={allGlbModels}
-            customWallpaperUrl={customWallpaperUrl}
-            uploadNotice={uploadNotice}
-            onRequestGlbPick={handleRequestGlbPick}
-            onDeleteCustomGlb={handleDeleteCustomGlb}
-            onRequestGalleryPick={handleRequestGalleryPick}
-            onClearCustomWallpaper={handleClearCustomWallpaper}
-            onResetPose={handleResetPose}
-            onOpenApplyModal={handleRequestApplyModal}
-          />
+        {/* LAYER 3: Interactive Overlay (Customize Mode OR Full-Screen Preview Mode) */}
+        <div className="relative z-20 w-full h-full flex flex-col justify-between pointer-events-none">
+          {/* Top Action Zone */}
+          <div className="w-full px-4 pt-4 flex items-center justify-between">
+            {viewMode === 'preview' ? (
+              <button
+                type="button"
+                onClick={handleExitPreview}
+                disabled={isApplying}
+                className="pointer-events-auto min-h-[44px] px-3.5 rounded-2xl bg-transparent hover:bg-white/12 active:scale-[0.98] border border-white/35 text-white text-xs font-medium tracking-wide flex items-center gap-1 whitespace-nowrap shrink-0 transition-all disabled:opacity-50"
+                style={{ textShadow: '0 1px 6px rgba(0,0,0,0.85)' }}
+                aria-label="Back to customization"
+              >
+                <ChevronLeft className="w-4 h-4" />
+                <span>Back</span>
+              </button>
+            ) : (
+              <div />
+            )}
+
+            {viewMode === 'customize' && (
+              <button
+                type="button"
+                onClick={handleEnterPreview}
+                className="pointer-events-auto min-h-[44px] px-5 rounded-2xl bg-white/12 hover:bg-white/20 active:scale-[0.98] border border-white/55 text-white font-semibold text-sm tracking-wide flex items-center justify-center whitespace-nowrap shrink-0 transition-all"
+                style={{ textShadow: '0 1px 6px rgba(0,0,0,0.85)' }}
+              >
+                Set {activeModelName}
+              </button>
+            )}
+          </div>
+
+          {/* Bottom Zone: Customization Panel OR Full-Screen Preview Lock / Home / Both + Done */}
+          {viewMode === 'customize' ? (
+            <ThemeControlPanel
+              settings={settings}
+              onUpdateSettings={updateSettings}
+              glbModels={allGlbModels}
+              customWallpaperUrl={customWallpaperUrl}
+              uploadNotice={uploadNotice}
+              onDeleteCustomGlb={handleDeleteCustomGlb}
+              onRequestGalleryPick={handleRequestGalleryPick}
+              onClearCustomWallpaper={handleClearCustomWallpaper}
+              onResetPose={handleResetPose}
+            />
+          ) : (
+            <div className="pointer-events-auto w-full px-4 pb-6 flex flex-col gap-3">
+              {applyFeedback && (
+                <div
+                  className={`px-3.5 py-2.5 rounded-2xl border bg-transparent text-xs text-center font-medium transition-opacity ${
+                    applyFeedback.type === 'error'
+                      ? 'border-rose-300/60 text-rose-100'
+                      : 'border-white/40 text-white'
+                  }`}
+                  style={{ textShadow: '0 1px 6px rgba(0,0,0,0.9)' }}
+                >
+                  {applyFeedback.text}
+                </div>
+              )}
+
+              <div className="grid grid-cols-3 gap-2.5">
+                {PREVIEW_TARGETS.map((option) => {
+                  const isSelected = selectedTarget === option.id;
+                  return (
+                    <button
+                      key={option.id}
+                      type="button"
+                      disabled={isApplying}
+                      onClick={() => {
+                        setSelectedTarget(option.id);
+                        setApplyFeedback(null);
+                      }}
+                      className={`min-h-[46px] px-3 rounded-2xl border text-sm font-medium tracking-wide whitespace-nowrap transition-all ${
+                        isSelected
+                          ? 'border-white/85 bg-white/16 text-white'
+                          : 'border-white/30 bg-transparent text-white/85 hover:border-white/55 hover:text-white'
+                      }`}
+                      style={{ textShadow: '0 1px 6px rgba(0,0,0,0.85)' }}
+                    >
+                      {option.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <button
+                type="button"
+                disabled={isApplying}
+                onClick={handleConfirmDone}
+                className="w-full min-h-[48px] rounded-2xl bg-white/14 hover:bg-white/22 active:scale-[0.99] border border-white/60 text-white font-semibold text-sm tracking-wide flex items-center justify-center transition-all disabled:opacity-60"
+                style={{ textShadow: '0 1px 6px rgba(0,0,0,0.85)' }}
+              >
+                {isApplying ? 'Applying...' : 'Done'}
+              </button>
+            </div>
+          )}
         </div>
-
-        {/* Permission Check / One-Tap Grant Modal before Gallery or Set */}
-        <PermissionPromptModal
-          isOpen={permissionPromptReason !== null}
-          reason={permissionPromptReason ?? 'review'}
-          permissions={permissions}
-          onUpdatePermissions={updatePermissions}
-          onGrantAndContinue={handleGrantAndContinue}
-          onClose={() => setPermissionPromptReason(null)}
-        />
-
-        {/* Apply 3D Theme / Set Live Wallpaper Modal */}
-        <ApplyThemeModal
-          isOpen={isApplyModalOpen}
-          onClose={() => setIsApplyModalOpen(false)}
-          settings={settings}
-          activeModelName={activeModelName}
-          permissions={permissions}
-          onUpdatePermissions={updatePermissions}
-          onConfirmApply={handleConfirmApply}
-        />
       </div>
     </div>
   );

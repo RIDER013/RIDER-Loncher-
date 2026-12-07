@@ -3,13 +3,17 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { CharacterModelEntry, LightingPreset } from '../types';
+
+export interface ThreeBackgroundHandle {
+  captureCanvas: () => HTMLCanvasElement | null;
+}
 
 interface ThreeBackgroundProps {
   activeModelId: string;
@@ -180,28 +184,34 @@ function computePortraitCameraPose(
   };
 }
 
-export const ThreeBackground: React.FC<ThreeBackgroundProps> = ({
-  activeModelId,
-  availableGlbModels,
-  animationSpeed,
-  isPlayingAnimation,
-  activeAnimationClip,
-  tapToAnimate,
-  autoRotate,
-  modelScale,
-  modelPosX,
-  modelPosY,
-  lightingPreset,
-  lightBrightness,
-  resetSignal,
-  triggerActionSignal,
-  onAnimationsLoaded,
-  onActionTriggered,
-}) => {
-  const mountRef = useRef<HTMLDivElement>(null);
-  const [loadProgress, setLoadProgress] = useState<number | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [contextLost, setContextLost] = useState(false);
+export const ThreeBackground = forwardRef<ThreeBackgroundHandle, ThreeBackgroundProps>(
+  (
+    {
+      activeModelId,
+      availableGlbModels,
+      animationSpeed,
+      isPlayingAnimation,
+      activeAnimationClip,
+      tapToAnimate,
+      autoRotate,
+      modelScale,
+      modelPosX,
+      modelPosY,
+      lightingPreset,
+      lightBrightness,
+      resetSignal,
+      triggerActionSignal,
+      onAnimationsLoaded,
+      onActionTriggered,
+    },
+    ref
+  ) => {
+    const mountRef = useRef<HTMLDivElement>(null);
+    const sceneRef = useRef<THREE.Scene | null>(null);
+    const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
+    const [loadProgress, setLoadProgress] = useState<number | null>(null);
+    const [loadError, setLoadError] = useState<string | null>(null);
+    const [contextLost, setContextLost] = useState(false);
 
   const liveConfigRef = useRef({
     animationSpeed,
@@ -239,6 +249,21 @@ export const ThreeBackground: React.FC<ThreeBackgroundProps> = ({
   onAnimationsLoadedRef.current = onAnimationsLoaded;
   const onActionTriggeredRef = useRef(onActionTriggered);
   onActionTriggeredRef.current = onActionTriggered;
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      captureCanvas: () => {
+        const renderer = rendererRef.current;
+        const scene = sceneRef.current;
+        const camera = cameraRef.current;
+        if (!renderer || !scene || !camera) return null;
+        renderer.render(scene, camera);
+        return renderer.domElement;
+      },
+    }),
+    []
+  );
 
   // Helper to play a one-shot action clip (e.g. city_action) and smoothly return to idle
   const triggerInteractiveActionRef = useRef<() => void>(() => {});
@@ -292,6 +317,7 @@ export const ThreeBackground: React.FC<ThreeBackgroundProps> = ({
 
     const scene = new THREE.Scene();
     scene.background = null;
+    sceneRef.current = scene;
 
     const camera = new THREE.PerspectiveCamera(40, width / height, 0.05, 150);
     camera.position.set(0, 0.05, 6.0);
@@ -308,6 +334,7 @@ export const ThreeBackground: React.FC<ThreeBackgroundProps> = ({
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.24;
+    rendererRef.current = renderer;
     container.appendChild(renderer.domElement);
 
     const pmrem = new THREE.PMREMGenerator(renderer);
@@ -466,6 +493,8 @@ export const ThreeBackground: React.FC<ThreeBackgroundProps> = ({
       idleActionRef.current = null;
       clipsRef.current = [];
       lightRigRef.current = null;
+      sceneRef.current = null;
+      rendererRef.current = null;
       envRT.dispose();
       renderer.dispose();
       if (container.contains(renderer.domElement)) {
@@ -740,4 +769,7 @@ export const ThreeBackground: React.FC<ThreeBackgroundProps> = ({
       )}
     </div>
   );
-};
+  }
+);
+
+ThreeBackground.displayName = 'ThreeBackground';
