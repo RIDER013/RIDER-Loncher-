@@ -160,32 +160,12 @@ export const ThemeControlPanel: React.FC<ThemeControlPanelProps> = ({
                     );
                   })}
                 </div>
-
-                <button
-                  type="button"
-                  onClick={onRequestGlbPick}
-                  className="w-full min-h-[38px] rounded-2xl border border-dashed border-white/30 bg-transparent hover:bg-white/8 text-white/85 hover:text-white text-xs font-medium transition-colors"
-                  style={{ textShadow: '0 1px 4px rgba(0,0,0,0.75)' }}
-                >
-                  + Upload Custom 3D Model
-                </button>
               </div>
             )}
 
             {/* WALLPAPER TAB: Single Lotus Sanctuary Default + Phone Gallery Upload */}
             {activeTab === 'wallpaper' && (
               <>
-                <button
-                  type="button"
-                  onClick={onRequestGalleryPick}
-                  className="w-full min-h-[44px] px-4 rounded-2xl border border-white/45 bg-white/10 hover:bg-white/16 active:scale-[0.99] text-white font-medium text-xs flex items-center justify-center transition-all"
-                  style={{ textShadow: '0 1px 4px rgba(0,0,0,0.75)' }}
-                >
-                  {customWallpaperUrl
-                    ? 'Change Wallpaper From Gallery'
-                    : 'Choose Wallpaper From Phone Gallery'}
-                </button>
-
                 <div className="grid grid-cols-2 gap-2.5">
                   <button
                     type="button"
