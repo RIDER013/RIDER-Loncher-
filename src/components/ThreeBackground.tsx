@@ -5,7 +5,6 @@
 
 import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -173,7 +172,6 @@ function computePortraitCameraPose(
   const aspect = Math.max(camera.aspect, 0.35);
   const hFovRad = 2 * Math.atan(Math.tan(vFovRad / 2) * aspect);
 
-  // Center full-body character cleanly with balanced vertical breathing room
   const fitHeightDist = (framedSize.y * 0.5) / Math.tan(vFovRad / 2) / 0.68;
   const fitWidthDist = (framedSize.x * 0.5) / Math.tan(hFovRad / 2) / 0.8;
   const distance = Math.max(fitHeightDist, fitWidthDist, 2.8) + framedSize.z * 0.45;
@@ -213,34 +211,7 @@ export const ThreeBackground = forwardRef<ThreeBackgroundHandle, ThreeBackground
     const [loadError, setLoadError] = useState<string | null>(null);
     const [contextLost, setContextLost] = useState(false);
 
-  const liveConfigRef = useRef({
-    animationSpeed,
-    isPlayingAnimation,
-    activeAnimationClip,
-    tapToAnimate,
-    autoRotate,
-    modelScale,
-    modelPosX,
-    modelPosY,
-  });
-
-  const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
-  const controlsRef = useRef<OrbitControls | null>(null);
-  const modelRootRef = useRef<THREE.Group | null>(null);
-  const lightRigRef = useRef<LightRig | null>(null);
-  const mixerRef = useRef<THREE.AnimationMixer | null>(null);
-  const clipsRef = useRef<THREE.AnimationClip[]>([]);
-  const currentActionRef = useRef<THREE.AnimationAction | null>(null);
-  const idleActionRef = useRef<THREE.AnimationAction | null>(null);
-  const baseNormalizedScaleRef = useRef<number>(1);
-  const framedSizeRef = useRef<THREE.Vector3>(new THREE.Vector3(1.6, 3.2, 1.4));
-  const turntableGroupRef = useRef<THREE.Group | null>(null);
-
-  const onAnimationsLoadedRef = useRef(onAnimationsLoaded);
-  const onActionTriggeredRef = useRef(onActionTriggered);
-
-  useEffect(() => {
-    liveConfigRef.current = {
+    const liveConfigRef = useRef({
       animationSpeed,
       isPlayingAnimation,
       activeAnimationClip,
@@ -249,567 +220,580 @@ export const ThreeBackground = forwardRef<ThreeBackgroundHandle, ThreeBackground
       modelScale,
       modelPosX,
       modelPosY,
-    };
-  }, [
-    animationSpeed,
-    isPlayingAnimation,
-    activeAnimationClip,
-    tapToAnimate,
-    autoRotate,
-    modelScale,
-    modelPosX,
-    modelPosY,
-  ]);
-
-  useEffect(() => {
-    onAnimationsLoadedRef.current = onAnimationsLoaded;
-  }, [onAnimationsLoaded]);
-
-  useEffect(() => {
-    onActionTriggeredRef.current = onActionTriggered;
-  }, [onActionTriggered]);
-
-  useImperativeHandle(
-    ref,
-    () => ({
-      captureCanvas: () => {
-        const renderer = rendererRef.current;
-        const scene = sceneRef.current;
-        const camera = cameraRef.current;
-        if (!renderer || !scene || !camera) return null;
-        renderer.render(scene, camera);
-        return renderer.domElement;
-      },
-    }),
-    []
-  );
-
-  const triggerInteractiveAction = useCallback(() => {
-    const mixer = mixerRef.current;
-    const clips = clipsRef.current;
-    if (!mixer || clips.length === 0) return;
-
-    const actionClip =
-      clips.find((c) => /action|attack|skill|dance|wave/i.test(c.name)) ??
-      clips.find((c) => c !== currentActionRef.current?.getClip()) ??
-      clips[0];
-
-    if (!actionClip) return;
-
-    const nextAction = mixer.clipAction(actionClip);
-    nextAction.reset();
-    nextAction.setLoop(THREE.LoopOnce, 1);
-    nextAction.clampWhenFinished = false;
-    nextAction.setEffectiveWeight(1);
-    nextAction.play();
-
-    if (currentActionRef.current && currentActionRef.current !== nextAction) {
-      currentActionRef.current.crossFadeTo(nextAction, 0.25, true);
-    }
-    currentActionRef.current = nextAction;
-    onActionTriggeredRef.current?.(actionClip.name || 'Action');
-  }, []);
-
-  const triggerInteractiveActionRef = useRef(triggerInteractiveAction);
-  useEffect(() => {
-    triggerInteractiveActionRef.current = triggerInteractiveAction;
-  }, [triggerInteractiveAction]);
-
-  // 1. Initialize transparent WebGLRenderer, Studio Light Rig, OrbitControls, and Tap Raycasting
-  useEffect(() => {
-    const container = mountRef.current;
-    if (!container) return;
-
-    const isSoftwareGl = (() => {
-      try {
-        const canvas = document.createElement('canvas');
-        const gl = canvas.getContext('webgl2') || canvas.getContext('webgl');
-        if (!gl) return true;
-        const ext = gl.getExtension('WEBGL_debug_renderer_info');
-        const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
-        const gpu = String(gl.getParameter(param));
-        return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
-      } catch {
-        return true;
-      }
-    })();
-
-    const width = Math.max(container.clientWidth, 1);
-    const height = Math.max(container.clientHeight, 1);
-
-    const scene = new THREE.Scene();
-    scene.background = null;
-    sceneRef.current = scene;
-
-    const camera = new THREE.PerspectiveCamera(40, width / height, 0.05, 150);
-    camera.position.set(0, 0.05, 6.0);
-    cameraRef.current = camera;
-
-    const renderer = new THREE.WebGLRenderer({
-      antialias: !isSoftwareGl,
-      alpha: true,
-      powerPreference: 'high-performance',
     });
-    renderer.setClearColor(0x000000, 0);
-    renderer.setSize(width, height);
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
-    renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.24;
-    rendererRef.current = renderer;
-    container.appendChild(renderer.domElement);
 
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    const envRT = pmrem.fromScene(new RoomEnvironment(), 0.04);
-    scene.environment = envRT.texture;
-    pmrem.dispose();
+    const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
+    const modelRootRef = useRef<THREE.Group | null>(null);
+    const lightRigRef = useRef<LightRig | null>(null);
+    const mixerRef = useRef<THREE.AnimationMixer | null>(null);
+    const clipsRef = useRef<THREE.AnimationClip[]>([]);
+    const currentActionRef = useRef<THREE.AnimationAction | null>(null);
+    const idleActionRef = useRef<THREE.AnimationAction | null>(null);
+    const baseNormalizedScaleRef = useRef<number>(1);
+    const framedSizeRef = useRef<THREE.Vector3>(new THREE.Vector3(1.6, 3.2, 1.4));
+    const turntableGroupRef = useRef<THREE.Group | null>(null);
 
-    const hemi = new THREE.HemisphereLight(0xf8fafc, 0x334155, 1.85);
-    scene.add(hemi);
+    const onAnimationsLoadedRef = useRef(onAnimationsLoaded);
+    const onActionTriggeredRef = useRef(onActionTriggered);
 
-    const key = new THREE.DirectionalLight(0xfffaf0, 2.55);
-    key.position.set(2.8, 4.8, 5.5);
-    scene.add(key);
+    useEffect(() => {
+      liveConfigRef.current = {
+        animationSpeed,
+        isPlayingAnimation,
+        activeAnimationClip,
+        tapToAnimate,
+        autoRotate,
+        modelScale,
+        modelPosX,
+        modelPosY,
+      };
+    }, [
+      animationSpeed,
+      isPlayingAnimation,
+      activeAnimationClip,
+      tapToAnimate,
+      autoRotate,
+      modelScale,
+      modelPosX,
+      modelPosY,
+    ]);
 
-    const fill = new THREE.DirectionalLight(0xe0f2fe, 1.5);
-    fill.position.set(-3.8, 2.2, 4.2);
-    scene.add(fill);
+    useEffect(() => {
+      onAnimationsLoadedRef.current = onAnimationsLoaded;
+    }, [onAnimationsLoaded]);
 
-    const rim = new THREE.DirectionalLight(0x7dd3fc, 1.85);
-    rim.position.set(0, 4.2, -4.5);
-    scene.add(rim);
+    useEffect(() => {
+      onActionTriggeredRef.current = onActionTriggered;
+    }, [onActionTriggered]);
 
-    lightRigRef.current = { hemi, key, fill, rim, renderer };
+    useImperativeHandle(
+      ref,
+      () => ({
+        captureCanvas: () => {
+          const renderer = rendererRef.current;
+          const scene = sceneRef.current;
+          const camera = cameraRef.current;
+          if (!renderer || !scene || !camera) return null;
+          renderer.render(scene, camera);
+          return renderer.domElement;
+        },
+      }),
+      []
+    );
 
-    const modelRoot = new THREE.Group();
-    scene.add(modelRoot);
-    modelRootRef.current = modelRoot;
+    const triggerInteractiveAction = useCallback(() => {
+      const mixer = mixerRef.current;
+      const clips = clipsRef.current;
+      if (!mixer || clips.length === 0) return;
 
-    // Turntable controls: camera stays fixed, 1-finger drag spins character in place around its center axis, pinch zooms
-    const controls = new OrbitControls(camera, renderer.domElement);
-    controls.target.set(0, 0, 0);
-    controls.enableDamping = true;
-    controls.dampingFactor = 0.08;
-    controls.enableRotate = false;
-    controls.enableZoom = true;
-    controls.enablePan = false;
-    controls.minDistance = 1.4;
-    controls.maxDistance = 14;
-    controls.zoomSpeed = 0.95;
-    controls.update();
-    controlsRef.current = controls;
+      const actionClip =
+        clips.find((c) => /action|attack|skill|dance|wave/i.test(c.name)) ??
+        clips.find((c) => c !== currentActionRef.current?.getClip()) ??
+        clips[0];
 
-    let isDragging = false;
-    let targetRotationY = 0;
-    let currentRotationY = 0;
+      if (!actionClip) return;
 
-    // Tap-on-character & turntable drag detection
-    const raycaster = new THREE.Raycaster();
-    const pointerNdc = new THREE.Vector2();
-    let downX = 0;
-    let downY = 0;
-    let downTime = 0;
+      const nextAction = mixer.clipAction(actionClip);
+      nextAction.reset();
+      nextAction.setLoop(THREE.LoopOnce, 1);
+      nextAction.clampWhenFinished = false;
+      nextAction.setEffectiveWeight(1);
+      nextAction.play();
 
-    const onPointerDown = (e: PointerEvent) => {
-      if (e.button !== 0 && e.pointerType === 'mouse') return;
-      downX = e.clientX;
-      downY = e.clientY;
-      downTime = performance.now();
-      isDragging = false;
-    };
+      if (currentActionRef.current && currentActionRef.current !== nextAction) {
+        currentActionRef.current.crossFadeTo(nextAction, 0.25, true);
+      }
+      currentActionRef.current = nextAction;
+      onActionTriggeredRef.current?.(actionClip.name || 'Action');
+    }, []);
 
-    const onPointerMove = (e: PointerEvent) => {
-      if (e.buttons === 0 && e.pointerType === 'mouse') return;
-      const dx = e.clientX - downX;
-      const dy = e.clientY - downY;
-      if (Math.hypot(dx, dy) > 4) {
-        isDragging = true;
-        targetRotationY += dx * 0.007;
+    const triggerInteractiveActionRef = useRef(triggerInteractiveAction);
+    useEffect(() => {
+      triggerInteractiveActionRef.current = triggerInteractiveAction;
+    }, [triggerInteractiveAction]);
+
+    // 1. Initialize WebGLRenderer, Fixed Camera, Studio Light Rig, and Turntable Swipe Rotation
+    useEffect(() => {
+      const container = mountRef.current;
+      if (!container) return;
+
+      const isSoftwareGl = (() => {
+        try {
+          const canvas = document.createElement('canvas');
+          const gl = canvas.getContext('webgl2') || canvas.getContext('webgl');
+          if (!gl) return true;
+          const ext = gl.getExtension('WEBGL_debug_renderer_info');
+          const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
+          const gpu = String(gl.getParameter(param));
+          return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
+        } catch {
+          return true;
+        }
+      })();
+
+      const width = Math.max(container.clientWidth, 1);
+      const height = Math.max(container.clientHeight, 1);
+
+      const scene = new THREE.Scene();
+      scene.background = null;
+      sceneRef.current = scene;
+
+      const camera = new THREE.PerspectiveCamera(40, width / height, 0.05, 150);
+      camera.position.set(0, 0.05, 5.5);
+      camera.lookAt(0, 0, 0);
+      cameraRef.current = camera;
+
+      const renderer = new THREE.WebGLRenderer({
+        antialias: !isSoftwareGl,
+        alpha: true,
+        powerPreference: 'high-performance',
+      });
+      renderer.setClearColor(0x000000, 0);
+      renderer.setSize(width, height);
+      renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.24;
+      rendererRef.current = renderer;
+      container.appendChild(renderer.domElement);
+
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      const envRT = pmrem.fromScene(new RoomEnvironment(), 0.04);
+      scene.environment = envRT.texture;
+      pmrem.dispose();
+
+      const hemi = new THREE.HemisphereLight(0xf8fafc, 0x334155, 1.85);
+      scene.add(hemi);
+
+      const key = new THREE.DirectionalLight(0xfffaf0, 2.55);
+      key.position.set(2.8, 4.8, 5.5);
+      scene.add(key);
+
+      const fill = new THREE.DirectionalLight(0xe0f2fe, 1.5);
+      fill.position.set(-3.8, 2.2, 4.2);
+      scene.add(fill);
+
+      const rim = new THREE.DirectionalLight(0x7dd3fc, 1.85);
+      rim.position.set(0, 4.2, -4.5);
+      scene.add(rim);
+
+      lightRigRef.current = { hemi, key, fill, rim, renderer };
+
+      const modelRoot = new THREE.Group();
+      scene.add(modelRoot);
+      modelRootRef.current = modelRoot;
+
+      let isDragging = false;
+      let turntableVelocityY = 0;
+      let downX = 0;
+      let downY = 0;
+      let prevPointerX = 0;
+      let downTime = 0;
+
+      const raycaster = new THREE.Raycaster();
+      const pointerNdc = new THREE.Vector2();
+
+      const onPointerDown = (e: PointerEvent) => {
+        e.stopPropagation();
+        e.preventDefault();
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
         downX = e.clientX;
         downY = e.clientY;
-      }
-    };
-
-    const onPointerUp = (e: PointerEvent) => {
-      if (isDragging) return;
-      if (!liveConfigRef.current.tapToAnimate) return;
-      const dx = e.clientX - downX;
-      const dy = e.clientY - downY;
-      const elapsed = performance.now() - downTime;
-      if (Math.hypot(dx, dy) > 10 || elapsed > 320) return;
-
-      const rect = renderer.domElement.getBoundingClientRect();
-      pointerNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-      pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
-
-      raycaster.setFromCamera(pointerNdc, camera);
-      const hits = raycaster.intersectObjects(modelRoot.children, true);
-      if (hits.length > 0) {
-        triggerInteractiveActionRef.current();
-      }
-    };
-
-    renderer.domElement.addEventListener('pointerdown', onPointerDown);
-    renderer.domElement.addEventListener('pointermove', onPointerMove);
-    renderer.domElement.addEventListener('pointerup', onPointerUp);
-
-    const handleContextLost = (e: Event) => {
-      e.preventDefault();
-      setContextLost(true);
-    };
-    const handleContextRestored = () => {
-      setContextLost(false);
-    };
-    renderer.domElement.addEventListener('webglcontextlost', handleContextLost);
-    renderer.domElement.addEventListener('webglcontextrestored', handleContextRestored);
-
-    const resizeObserver = new ResizeObserver((entries) => {
-      const entry = entries[0];
-      if (!entry) return;
-      const w = Math.max(Math.round(entry.contentRect.width), 1);
-      const h = Math.max(Math.round(entry.contentRect.height), 1);
-      camera.aspect = w / h;
-      camera.updateProjectionMatrix();
-      renderer.setSize(w, h);
-    });
-    resizeObserver.observe(container);
-
-    let rafId = 0;
-    let disposed = false;
-    const clock = new THREE.Clock();
-
-    const afterDraw = (fn: () => void) => {
-      if (!isSoftwareGl) {
-        rafId = requestAnimationFrame(fn);
-        return;
-      }
-      const ch = new MessageChannel();
-      ch.port1.onmessage = () => {
-        if (!disposed) rafId = requestAnimationFrame(fn);
+        prevPointerX = e.clientX;
+        downTime = performance.now();
+        isDragging = true;
+        turntableVelocityY = 0;
       };
-      ch.port2.postMessage(null);
-    };
 
-    const tick = () => {
-      if (disposed) return;
-      const delta = Math.min(clock.getDelta(), 0.05);
-      const cfg = liveConfigRef.current;
+      const onPointerMove = (e: PointerEvent) => {
+        if (!isDragging) return;
+        e.stopPropagation();
+        e.preventDefault();
+        const dx = e.clientX - prevPointerX;
+        prevPointerX = e.clientX;
 
-      if (cfg.autoRotate && !isDragging) {
-        targetRotationY += 0.01 * Math.max(cfg.animationSpeed, 0.2);
-      }
-      if (turntableGroupRef.current) {
-        currentRotationY += (targetRotationY - currentRotationY) * 0.12;
-        turntableGroupRef.current.rotation.y = currentRotationY;
-      }
+        if (Math.abs(dx) > 0 && turntableGroupRef.current) {
+          const deltaAngle = dx * 0.012; // Free Fire / BGMI turntable sensitivity
+          turntableGroupRef.current.rotation.y += deltaAngle;
+          turntableVelocityY = deltaAngle;
+        }
+      };
 
-      controls.update();
+      const onPointerUp = (e: PointerEvent) => {
+        e.stopPropagation();
+        e.preventDefault();
+        const wasDragging = isDragging;
+        isDragging = false;
+
+        if (!wasDragging) return;
+        const elapsed = performance.now() - downTime;
+        const totalDx = e.clientX - downX;
+        const totalDy = e.clientY - downY;
+
+        if (Math.hypot(totalDx, totalDy) <= 12 && elapsed <= 320) {
+          const rect = renderer.domElement.getBoundingClientRect();
+          pointerNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+          pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+
+          raycaster.setFromCamera(pointerNdc, camera);
+          const hits = raycaster.intersectObjects(modelRoot.children, true);
+          if (hits.length > 0) {
+            triggerInteractiveActionRef.current();
+          }
+        }
+      };
+
+      renderer.domElement.addEventListener('pointerdown', onPointerDown);
+      renderer.domElement.addEventListener('pointermove', onPointerMove);
+      renderer.domElement.addEventListener('pointerup', onPointerUp);
+
+      const handleContextLost = (e: Event) => {
+        e.preventDefault();
+        setContextLost(true);
+      };
+      const handleContextRestored = () => {
+        setContextLost(false);
+      };
+      renderer.domElement.addEventListener('webglcontextlost', handleContextLost);
+      renderer.domElement.addEventListener('webglcontextrestored', handleContextRestored);
+
+      const resizeObserver = new ResizeObserver((entries) => {
+        const entry = entries[0];
+        if (!entry) return;
+        const w = Math.max(Math.round(entry.contentRect.width), 1);
+        const h = Math.max(Math.round(entry.contentRect.height), 1);
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix();
+        renderer.setSize(w, h);
+      });
+      resizeObserver.observe(container);
+
+      let rafId = 0;
+      let disposed = false;
+      const clock = new THREE.Clock();
+
+      const afterDraw = (fn: () => void) => {
+        if (!isSoftwareGl) {
+          rafId = requestAnimationFrame(fn);
+          return;
+        }
+        const ch = new MessageChannel();
+        ch.port1.onmessage = () => {
+          if (!disposed) rafId = requestAnimationFrame(fn);
+        };
+        ch.port2.postMessage(null);
+      };
+
+      const tick = () => {
+        if (disposed) return;
+        const delta = Math.min(clock.getDelta(), 0.05);
+        const cfg = liveConfigRef.current;
+
+        if (cfg.autoRotate && !isDragging && turntableGroupRef.current) {
+          turntableGroupRef.current.rotation.y += 0.01 * Math.max(cfg.animationSpeed, 0.2);
+        } else if (!isDragging && turntableGroupRef.current) {
+          turntableVelocityY *= 0.92; // smooth inertia damping on release
+          if (Math.abs(turntableVelocityY) > 0.0001) {
+            turntableGroupRef.current.rotation.y += turntableVelocityY;
+          }
+        }
+
+        if (mixerRef.current) {
+          mixerRef.current.timeScale = Math.max(cfg.animationSpeed, 0.1);
+          mixerRef.current.update(delta);
+        }
+
+        renderer.render(scene, camera);
+        afterDraw(tick);
+      };
+
+      rafId = requestAnimationFrame(tick);
+
+      return () => {
+        disposed = true;
+        cancelAnimationFrame(rafId);
+        resizeObserver.disconnect();
+        renderer.domElement.removeEventListener('pointerdown', onPointerDown);
+        renderer.domElement.removeEventListener('pointermove', onPointerMove);
+        renderer.domElement.removeEventListener('pointerup', onPointerUp);
+        renderer.domElement.removeEventListener('webglcontextlost', handleContextLost);
+        renderer.domElement.removeEventListener('webglcontextrestored', handleContextRestored);
+        if (modelRootRef.current) {
+          disposeObjectTree(modelRootRef.current);
+        }
+        mixerRef.current = null;
+        currentActionRef.current = null;
+        idleActionRef.current = null;
+        clipsRef.current = [];
+        lightRigRef.current = null;
+        sceneRef.current = null;
+        rendererRef.current = null;
+        envRT.dispose();
+        renderer.dispose();
+        if (container.contains(renderer.domElement)) {
+          container.removeChild(renderer.domElement);
+        }
+      };
+    }, []);
+
+    // 2. Load the active .glb character model & center inside turntableGroup
+    useEffect(() => {
+      const modelRoot = modelRootRef.current;
+      if (!modelRoot) return;
+
+      let cancelled = false;
+      let activeMixer: THREE.AnimationMixer | null = null;
+      let onMixerFinished: ((e: { action: THREE.AnimationAction }) => void) | null = null;
 
       if (mixerRef.current) {
-        mixerRef.current.timeScale = Math.max(cfg.animationSpeed, 0.1);
-        mixerRef.current.update(delta);
+        mixerRef.current.stopAllAction();
+        mixerRef.current = null;
       }
-
-      renderer.render(scene, camera);
-      afterDraw(tick);
-    };
-
-    rafId = requestAnimationFrame(tick);
-
-    return () => {
-      disposed = true;
-      cancelAnimationFrame(rafId);
-      resizeObserver.disconnect();
-      renderer.domElement.removeEventListener('pointerdown', onPointerDown);
-      renderer.domElement.removeEventListener('pointermove', onPointerMove);
-      renderer.domElement.removeEventListener('pointerup', onPointerUp);
-      renderer.domElement.removeEventListener('webglcontextlost', handleContextLost);
-      renderer.domElement.removeEventListener('webglcontextrestored', handleContextRestored);
-      controls.dispose();
-      if (modelRootRef.current) {
-        disposeObjectTree(modelRootRef.current);
-      }
-      mixerRef.current = null;
       currentActionRef.current = null;
       idleActionRef.current = null;
       clipsRef.current = [];
-      lightRigRef.current = null;
-      sceneRef.current = null;
-      rendererRef.current = null;
-      envRT.dispose();
-      renderer.dispose();
-      if (container.contains(renderer.domElement)) {
-        container.removeChild(renderer.domElement);
+
+      while (modelRoot.children.length > 0) {
+        const child = modelRoot.children[0];
+        modelRoot.remove(child);
+        disposeObjectTree(child);
       }
-    };
-  }, []);
 
-  // 2. Load strictly the selected .glb character model
-  useEffect(() => {
-    const modelRoot = modelRootRef.current;
-    if (!modelRoot) return;
+      const glbEntry =
+        availableGlbModels.find((m) => m.id === activeModelId) ?? availableGlbModels[0];
 
-    let cancelled = false;
-    let activeMixer: THREE.AnimationMixer | null = null;
-    let onMixerFinished: ((e: { action: THREE.AnimationAction }) => void) | null = null;
+      if (!glbEntry) {
+        setLoadProgress(null);
+        setLoadError('No .glb character model available.');
+        onAnimationsLoadedRef.current([], '');
+        return;
+      }
 
-    if (mixerRef.current) {
-      mixerRef.current.stopAllAction();
-      mixerRef.current = null;
-    }
-    currentActionRef.current = null;
-    idleActionRef.current = null;
-    clipsRef.current = [];
+      setLoadError(null);
+      setLoadProgress(5);
 
-    while (modelRoot.children.length > 0) {
-      const child = modelRoot.children[0];
-      modelRoot.remove(child);
-      disposeObjectTree(child);
-    }
+      const dracoLoader = new DRACOLoader();
+      dracoLoader.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.6/');
 
-    const glbEntry =
-      availableGlbModels.find((m) => m.id === activeModelId) ?? availableGlbModels[0];
+      const loader = new GLTFLoader();
+      loader.setDRACOLoader(dracoLoader);
 
-    if (!glbEntry) {
-      setLoadProgress(null);
-      setLoadError('No .glb character model available.');
-      onAnimationsLoadedRef.current([], '');
-      return;
-    }
+      loader.load(
+        glbEntry.url,
+        (gltf) => {
+          dracoLoader.dispose();
+          if (cancelled) {
+            disposeObjectTree(gltf.scene);
+            return;
+          }
 
-    setLoadError(null);
-    setLoadProgress(5);
-
-    const dracoLoader = new DRACOLoader();
-    dracoLoader.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.6/');
-
-    const loader = new GLTFLoader();
-    loader.setDRACOLoader(dracoLoader);
-
-    loader.load(
-      glbEntry.url,
-      (gltf) => {
-        dracoLoader.dispose();
-        if (cancelled) {
-          disposeObjectTree(gltf.scene);
-          return;
-        }
-
-        const model = gltf.scene;
-        model.traverse((obj) => {
-          const mesh = obj as THREE.Mesh;
-          if (mesh.isMesh) {
-            mesh.frustumCulled = false;
-            const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-            for (const mat of mats) {
-              if (mat && 'envMapIntensity' in mat) {
-                (mat as THREE.MeshStandardMaterial).envMapIntensity = 1.05;
+          const model = gltf.scene;
+          model.traverse((obj) => {
+            const mesh = obj as THREE.Mesh;
+            if (mesh.isMesh) {
+              mesh.frustumCulled = false;
+              const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+              for (const mat of mats) {
+                if (mat && 'envMapIntensity' in mat) {
+                  (mat as THREE.MeshStandardMaterial).envMapIntensity = 1.05;
+                }
               }
             }
+          });
+
+          const clips = gltf.animations ?? [];
+          clipsRef.current = clips;
+          const clipNames = clips.map((c, idx) => c.name || `Animation ${idx + 1}`);
+          const initialClip = pickPreferredIdleClip(clips, liveConfigRef.current.activeAnimationClip);
+          const defaultClipName = initialClip ? initialClip.name || clipNames[0] || '' : '';
+
+          if (clips.length > 0 && initialClip) {
+            const mixer = new THREE.AnimationMixer(model);
+            activeMixer = mixer;
+            mixerRef.current = mixer;
+
+            const idleAction = mixer.clipAction(initialClip);
+            idleAction.setLoop(THREE.LoopRepeat, Infinity);
+            idleAction.play();
+            mixer.update(0.016);
+            currentActionRef.current = idleAction;
+            idleActionRef.current = idleAction;
+
+            onMixerFinished = (e) => {
+              const fallbackIdle = idleActionRef.current;
+              if (fallbackIdle && e.action !== fallbackIdle) {
+                fallbackIdle.reset().setLoop(THREE.LoopRepeat, Infinity).setEffectiveWeight(1).play();
+                e.action.crossFadeTo(fallbackIdle, 0.35, true);
+                currentActionRef.current = fallbackIdle;
+              }
+            };
+            mixer.addEventListener('finished', onMixerFinished);
           }
-        });
 
-        // Start smooth idle animation first so bounding box reflects resting pose
-        const clips = gltf.animations ?? [];
-        clipsRef.current = clips;
-        const clipNames = clips.map((c, idx) => c.name || `Animation ${idx + 1}`);
-        const initialClip = pickPreferredIdleClip(
-          clips,
-          liveConfigRef.current.activeAnimationClip
-        );
-        const defaultClipName = initialClip
-          ? initialClip.name || clipNames[0] || ''
-          : '';
+          onAnimationsLoadedRef.current(clipNames, defaultClipName);
 
-        if (clips.length > 0 && initialClip) {
-          const mixer = new THREE.AnimationMixer(model);
-          activeMixer = mixer;
-          mixerRef.current = mixer;
+          const box = computeCharacterBounds(model);
+          const rawSize = box.getSize(new THREE.Vector3());
+          const center = box.getCenter(new THREE.Vector3());
+          const safeHeight = Math.max(rawSize.y, 0.001);
+          const targetHeight = 3.2;
+          const baseScale = targetHeight / safeHeight;
+          baseNormalizedScaleRef.current = baseScale;
 
-          const idleAction = mixer.clipAction(initialClip);
-          idleAction.setLoop(THREE.LoopRepeat, Infinity);
-          idleAction.play();
-          mixer.update(0.016);
-          currentActionRef.current = idleAction;
-          idleActionRef.current = idleAction;
+          // Turntable Pivot Group (rotation.y spins character strictly in place)
+          const turntableGroup = new THREE.Group();
+          model.position.set(-center.x, -center.y, -center.z);
+          turntableGroup.add(model);
+          turntableGroup.scale.setScalar(baseScale * liveConfigRef.current.modelScale);
+          turntableGroup.position.set(
+            liveConfigRef.current.modelPosX,
+            liveConfigRef.current.modelPosY,
+            0
+          );
+          modelRoot.add(turntableGroup);
+          turntableGroupRef.current = turntableGroup;
 
-          // When a tap-triggered one-shot action finishes, smoothly crossfade back to idle
-          onMixerFinished = (e) => {
-            const fallbackIdle = idleActionRef.current;
-            if (fallbackIdle && e.action !== fallbackIdle) {
-              fallbackIdle.reset().setLoop(THREE.LoopRepeat, Infinity).setEffectiveWeight(1).play();
-              e.action.crossFadeTo(fallbackIdle, 0.35, true);
-              currentActionRef.current = fallbackIdle;
-            }
-          };
-          mixer.addEventListener('finished', onMixerFinished);
+          const scaledSize = new THREE.Vector3(
+            Math.max(rawSize.x * baseScale, 1.0),
+            Math.max(rawSize.y * baseScale, 2.2),
+            Math.max(rawSize.z * baseScale, 1.0)
+          );
+          framedSizeRef.current.copy(scaledSize);
+
+          if (cameraRef.current) {
+            const pose = computePortraitCameraPose(cameraRef.current, scaledSize);
+            cameraRef.current.position.copy(pose.position);
+            cameraRef.current.lookAt(0, 0, 0);
+          }
+
+          setLoadProgress(null);
+          setLoadError(null);
+        },
+        (progressEvent) => {
+          if (cancelled) return;
+          if (progressEvent.total > 0) {
+            const pct = Math.min(99, Math.round((progressEvent.loaded / progressEvent.total) * 100));
+            setLoadProgress(pct);
+          }
+        },
+        () => {
+          dracoLoader.dispose();
+          if (cancelled) return;
+          setLoadProgress(null);
+          setLoadError(`Could not load ${glbEntry.fileName}`);
+          onAnimationsLoadedRef.current([], '');
         }
+      );
 
-        onAnimationsLoadedRef.current(clipNames, defaultClipName);
-
-        // Compute full-body portrait framing
-        const box = computeCharacterBounds(model);
-        const rawSize = box.getSize(new THREE.Vector3());
-        const center = box.getCenter(new THREE.Vector3());
-        const safeHeight = Math.max(rawSize.y, 0.001);
-        const targetHeight = 3.2;
-        const baseScale = targetHeight / safeHeight;
-        baseNormalizedScaleRef.current = baseScale;
-
-        const wrapper = new THREE.Group();
-        model.position.set(-center.x, -center.y, -center.z);
-        wrapper.add(model);
-        wrapper.scale.setScalar(baseScale * liveConfigRef.current.modelScale);
-        wrapper.position.set(
-          liveConfigRef.current.modelPosX,
-          liveConfigRef.current.modelPosY,
-          0
-        );
-        modelRoot.add(wrapper);
-
-        const scaledSize = new THREE.Vector3(
-          Math.max(rawSize.x * baseScale, 1.0),
-          Math.max(rawSize.y * baseScale, 2.2),
-          Math.max(rawSize.z * baseScale, 1.0)
-        );
-        framedSizeRef.current.copy(scaledSize);
-
-        if (cameraRef.current && controlsRef.current) {
-          const pose = computePortraitCameraPose(cameraRef.current, scaledSize);
-          cameraRef.current.position.copy(pose.position);
-          controlsRef.current.target.copy(pose.target);
-          controlsRef.current.update();
+      return () => {
+        cancelled = true;
+        if (activeMixer && onMixerFinished) {
+          activeMixer.removeEventListener('finished', onMixerFinished);
         }
+      };
+    }, [activeModelId, availableGlbModels]);
 
-        setLoadProgress(null);
-        setLoadError(null);
-      },
-      (progressEvent) => {
-        if (cancelled) return;
-        if (progressEvent.total > 0) {
-          const pct = Math.min(99, Math.round((progressEvent.loaded / progressEvent.total) * 100));
-          setLoadProgress(pct);
-        }
-      },
-      () => {
-        dracoLoader.dispose();
-        if (cancelled) return;
-        setLoadProgress(null);
-        setLoadError(`Could not load ${glbEntry.fileName}`);
-        onAnimationsLoadedRef.current([], '');
+    // 3. Switch looping animation clip smoothly with crossfade
+    useEffect(() => {
+      const mixer = mixerRef.current;
+      const clips = clipsRef.current;
+      if (!mixer || clips.length === 0) return;
+
+      const targetClip = pickPreferredIdleClip(clips, activeAnimationClip);
+      if (!targetClip) return;
+
+      const nextAction = mixer.clipAction(targetClip);
+      idleActionRef.current = nextAction;
+      if (currentActionRef.current === nextAction) return;
+
+      nextAction.reset().setLoop(THREE.LoopRepeat, Infinity).setEffectiveWeight(1).play();
+      if (currentActionRef.current) {
+        currentActionRef.current.crossFadeTo(nextAction, 0.35, true);
       }
+      currentActionRef.current = nextAction;
+    }, [activeAnimationClip]);
+
+    // 4. Live-update character scale & X/Y position without reloading GLB
+    useEffect(() => {
+      const modelRoot = modelRootRef.current;
+      if (!modelRoot) return;
+      const turntableGroup = modelRoot.children[0];
+      if (turntableGroup) {
+        turntableGroup.scale.setScalar(baseNormalizedScaleRef.current * modelScale);
+        turntableGroup.position.set(modelPosX, modelPosY, 0);
+      }
+    }, [modelScale, modelPosX, modelPosY]);
+
+    // 5. Live-update studio lighting preset & brightness
+    useEffect(() => {
+      const rig = lightRigRef.current;
+      if (!rig) return;
+      const preset = LIGHTING_PRESETS[lightingPreset] ?? LIGHTING_PRESETS.studio;
+      const mult = Math.max(0.4, Math.min(2.0, lightBrightness));
+
+      rig.hemi.color.setHex(preset.hemiSky);
+      rig.hemi.groundColor.setHex(preset.hemiGround);
+      rig.hemi.intensity = preset.hemiIntensity * mult;
+
+      rig.key.color.setHex(preset.keyColor);
+      rig.key.intensity = preset.keyIntensity * mult;
+
+      rig.fill.color.setHex(preset.fillColor);
+      rig.fill.intensity = preset.fillIntensity * mult;
+
+      rig.rim.color.setHex(preset.rimColor);
+      rig.rim.intensity = preset.rimIntensity * mult;
+
+      rig.renderer.toneMappingExposure = preset.exposure * (0.75 + 0.25 * mult);
+    }, [lightingPreset, lightBrightness]);
+
+    // 6. Trigger one-shot action animation when user presses action signal
+    useEffect(() => {
+      if (triggerActionSignal === 0) return;
+      triggerInteractiveActionRef.current();
+    }, [triggerActionSignal]);
+
+    // 7. Reset camera framing & turntable rotation
+    useEffect(() => {
+      if (resetSignal === 0) return;
+      if (cameraRef.current) {
+        const pose = computePortraitCameraPose(cameraRef.current, framedSizeRef.current);
+        cameraRef.current.position.copy(pose.position);
+        cameraRef.current.lookAt(0, 0, 0);
+      }
+      if (turntableGroupRef.current) {
+        turntableGroupRef.current.rotation.y = 0;
+      }
+    }, [resetSignal]);
+
+    return (
+      <div className="absolute inset-0 z-10 w-full h-full overflow-hidden">
+        <div
+          ref={mountRef}
+          className="w-full h-full pointer-events-auto cursor-grab active:cursor-grabbing"
+          style={{ touchAction: 'none' }}
+        />
+
+        {loadProgress !== null && (
+          <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+            <div className="px-4 py-3 rounded-2xl bg-slate-950/75 border border-white/15 text-slate-100 flex items-center gap-3 shadow-xl">
+              <div className="w-4 h-4 rounded-full border-2 border-cyan-400 border-t-transparent animate-spin" />
+              <span className="text-xs font-medium tracking-wide">
+                Loading 3D character {loadProgress}%
+              </span>
+            </div>
+          </div>
+        )}
+
+        {(loadError || contextLost) && (
+          <div className="absolute inset-x-6 top-1/2 -translate-y-1/2 flex justify-center pointer-events-none">
+            <div className="px-4 py-3 rounded-2xl bg-slate-950/85 border border-amber-400/30 text-amber-200 text-xs text-center shadow-xl">
+              {contextLost ? 'Restoring 3D graphics context...' : loadError}
+            </div>
+          </div>
+        )}
+      </div>
     );
-
-    return () => {
-      cancelled = true;
-      if (activeMixer && onMixerFinished) {
-        activeMixer.removeEventListener('finished', onMixerFinished);
-      }
-    };
-  }, [activeModelId, availableGlbModels]);
-
-  // 3. Switch looping animation clip smoothly with crossfade
-  useEffect(() => {
-    const mixer = mixerRef.current;
-    const clips = clipsRef.current;
-    if (!mixer || clips.length === 0) return;
-
-    const targetClip = pickPreferredIdleClip(clips, activeAnimationClip);
-    if (!targetClip) return;
-
-    const nextAction = mixer.clipAction(targetClip);
-    idleActionRef.current = nextAction;
-    if (currentActionRef.current === nextAction) return;
-
-    nextAction.reset().setLoop(THREE.LoopRepeat, Infinity).setEffectiveWeight(1).play();
-    if (currentActionRef.current) {
-      currentActionRef.current.crossFadeTo(nextAction, 0.35, true);
-    }
-    currentActionRef.current = nextAction;
-  }, [activeAnimationClip]);
-
-  // 4. Live-update character scale & X/Y position without reloading GLB
-  useEffect(() => {
-    const modelRoot = modelRootRef.current;
-    if (!modelRoot) return;
-    const wrapper = modelRoot.children[0];
-    if (wrapper) {
-      wrapper.scale.setScalar(baseNormalizedScaleRef.current * modelScale);
-      wrapper.position.set(modelPosX, modelPosY, 0);
-    }
-  }, [modelScale, modelPosX, modelPosY]);
-
-  // 5. Live-update studio lighting preset & brightness
-  useEffect(() => {
-    const rig = lightRigRef.current;
-    if (!rig) return;
-    const preset = LIGHTING_PRESETS[lightingPreset] ?? LIGHTING_PRESETS.studio;
-    const mult = Math.max(0.4, Math.min(2.0, lightBrightness));
-
-    rig.hemi.color.setHex(preset.hemiSky);
-    rig.hemi.groundColor.setHex(preset.hemiGround);
-    rig.hemi.intensity = preset.hemiIntensity * mult;
-
-    rig.key.color.setHex(preset.keyColor);
-    rig.key.intensity = preset.keyIntensity * mult;
-
-    rig.fill.color.setHex(preset.fillColor);
-    rig.fill.intensity = preset.fillIntensity * mult;
-
-    rig.rim.color.setHex(preset.rimColor);
-    rig.rim.intensity = preset.rimIntensity * mult;
-
-    rig.renderer.toneMappingExposure = preset.exposure * (0.75 + 0.25 * mult);
-  }, [lightingPreset, lightBrightness]);
-
-  // 6. Trigger one-shot action animation when user presses "Trigger Action" button
-  useEffect(() => {
-    if (triggerActionSignal === 0) return;
-    triggerInteractiveActionRef.current();
-  }, [triggerActionSignal]);
-
-  // 7. Reset camera to optimal portrait full-body framing
-  useEffect(() => {
-    if (resetSignal === 0) return;
-    if (cameraRef.current && controlsRef.current) {
-      const pose = computePortraitCameraPose(cameraRef.current, framedSizeRef.current);
-      cameraRef.current.position.copy(pose.position);
-      controlsRef.current.target.copy(pose.target);
-      controlsRef.current.update();
-    }
-  }, [resetSignal]);
-
-  return (
-    <div className="absolute inset-0 z-10 w-full h-full overflow-hidden">
-      {/* Isolated empty mount node for transparent Three.js WebGL canvas */}
-      <div
-        ref={mountRef}
-        className="w-full h-full pointer-events-auto cursor-grab active:cursor-grabbing"
-        style={{ touchAction: 'none' }}
-      />
-
-      {/* Minimal loading overlay while GLB streams in */}
-      {loadProgress !== null && (
-        <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-          <div className="px-4 py-3 rounded-2xl bg-slate-950/75 border border-white/15 text-slate-100 flex items-center gap-3 shadow-xl">
-            <div className="w-4 h-4 rounded-full border-2 border-cyan-400 border-t-transparent animate-spin" />
-            <span className="text-xs font-medium tracking-wide">
-              Loading 3D character {loadProgress}%
-            </span>
-          </div>
-        </div>
-      )}
-
-      {/* Graceful fallback if WebGL context is lost or model fails */}
-      {(loadError || contextLost) && (
-        <div className="absolute inset-x-6 top-1/2 -translate-y-1/2 flex justify-center pointer-events-none">
-          <div className="px-4 py-3 rounded-2xl bg-slate-950/85 border border-amber-400/30 text-amber-200 text-xs text-center shadow-xl">
-            {contextLost ? 'Restoring 3D graphics context...' : loadError}
-          </div>
-        </div>
-      )}
-    </div>
-  );
   }
 );
 
