@@ -59,50 +59,50 @@ const LIGHTING_PRESETS: Record<
   studio: {
     hemiSky: 0xf8fafc,
     hemiGround: 0x334155,
-    hemiIntensity: 2.1,
+    hemiIntensity: 2.3,
     keyColor: 0xffe4b5,
-    keyIntensity: 3.2,
+    keyIntensity: 3.6,
     fillColor: 0xe0f2fe,
-    fillIntensity: 1.8,
+    fillIntensity: 2.0,
     rimColor: 0xff75a0,
-    rimIntensity: 2.8,
-    exposure: 0.95,
+    rimIntensity: 3.2,
+    exposure: 1.05,
   },
   golden: {
     hemiSky: 0xffedd5,
     hemiGround: 0x3b1f2b,
-    hemiIntensity: 2.0,
+    hemiIntensity: 2.2,
     keyColor: 0xffc978,
-    keyIntensity: 3.4,
+    keyIntensity: 3.6,
     fillColor: 0xfda4af,
-    fillIntensity: 1.6,
+    fillIntensity: 1.8,
     rimColor: 0xfde047,
-    rimIntensity: 3.0,
-    exposure: 0.98,
+    rimIntensity: 3.4,
+    exposure: 1.06,
   },
   cyber: {
     hemiSky: 0xcffafe,
     hemiGround: 0x311042,
-    hemiIntensity: 2.0,
+    hemiIntensity: 2.2,
     keyColor: 0x67e8f9,
-    keyIntensity: 3.2,
+    keyIntensity: 3.6,
     fillColor: 0xf0abfc,
-    fillIntensity: 2.0,
+    fillIntensity: 2.2,
     rimColor: 0xff75a0,
-    rimIntensity: 3.2,
-    exposure: 0.96,
+    rimIntensity: 3.6,
+    exposure: 1.04,
   },
   moonlight: {
     hemiSky: 0xdbeafe,
     hemiGround: 0x0f172a,
-    hemiIntensity: 1.9,
+    hemiIntensity: 2.1,
     keyColor: 0xc7d2fe,
-    keyIntensity: 3.0,
+    keyIntensity: 3.4,
     fillColor: 0x93c5fd,
-    fillIntensity: 1.7,
+    fillIntensity: 1.9,
     rimColor: 0x38bdf8,
-    rimIntensity: 3.0,
-    exposure: 0.92,
+    rimIntensity: 3.4,
+    exposure: 1.0,
   },
 };
 
@@ -312,7 +312,7 @@ export const ThreeBackground = forwardRef<ThreeBackgroundHandle, ThreeBackground
       triggerInteractiveActionRef.current = triggerInteractiveAction;
     }, [triggerInteractiveAction]);
 
-    // 1. Initialize WebGLRenderer with standard ACESFilmic ToneMapping (exposure 0.95), Studio Lights & Aura
+    // 1. Initialize True 4K Native Supersampled WebGLRenderer with PCFSoftShadowMap & Studio Lighting
     useEffect(() => {
       const container = mountRef.current;
       if (!container) return;
@@ -350,10 +350,15 @@ export const ThreeBackground = forwardRef<ThreeBackgroundHandle, ThreeBackground
       });
       renderer.setClearColor(0x000000, 0);
       renderer.setSize(width, height);
-      renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 3));
+      renderer.setPixelRatio(Math.max(window.devicePixelRatio, 3));
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 0.95;
+      renderer.toneMappingExposure = 1.05;
+
+      // Enable Crisp Soft Shadows
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
       rendererRef.current = renderer;
       container.appendChild(renderer.domElement);
 
@@ -362,18 +367,22 @@ export const ThreeBackground = forwardRef<ThreeBackgroundHandle, ThreeBackground
       scene.environment = envRT.texture;
       pmrem.dispose();
 
-      const hemi = new THREE.HemisphereLight(0xf8fafc, 0x334155, 2.1);
+      const hemi = new THREE.HemisphereLight(0xf8fafc, 0x334155, 2.3);
       scene.add(hemi);
 
-      const key = new THREE.DirectionalLight(0xffe4b5, 3.2);
+      const key = new THREE.DirectionalLight(0xffe4b5, 3.6);
       key.position.set(3.0, 5.0, 6.0);
+      key.castShadow = true;
+      key.shadow.mapSize.width = 2048;
+      key.shadow.mapSize.height = 2048;
+      key.shadow.bias = -0.0001;
       scene.add(key);
 
-      const fill = new THREE.DirectionalLight(0xe0f2fe, 1.8);
+      const fill = new THREE.DirectionalLight(0xe0f2fe, 2.0);
       fill.position.set(-3.8, 2.2, 4.2);
       scene.add(fill);
 
-      const rim = new THREE.DirectionalLight(0xff75a0, 2.8);
+      const rim = new THREE.DirectionalLight(0xff75a0, 3.2);
       rim.position.set(-2.0, 4.0, -5.0);
       scene.add(rim);
 
@@ -382,13 +391,14 @@ export const ThreeBackground = forwardRef<ThreeBackgroundHandle, ThreeBackground
       const auraMat = new THREE.MeshBasicMaterial({
         color: new THREE.Color('#ff75a0'),
         transparent: true,
-        opacity: 0.18,
+        opacity: 0.25,
         side: THREE.DoubleSide,
         blending: THREE.AdditiveBlending,
       });
       const auraMesh = new THREE.Mesh(auraGeo, auraMat);
       auraMesh.rotation.x = -Math.PI / 2;
       auraMesh.position.set(0, -1.55, 0);
+      auraMesh.receiveShadow = true;
       scene.add(auraMesh);
 
       lightRigRef.current = { hemi, key, fill, rim, renderer };
@@ -398,7 +408,6 @@ export const ThreeBackground = forwardRef<ThreeBackgroundHandle, ThreeBackground
       modelRootRef.current = modelRoot;
 
       let isDragging = false;
-      let turntableVelocityY = 0;
       let downX = 0;
       let downY = 0;
       let prevPointerX = 0;
@@ -416,7 +425,6 @@ export const ThreeBackground = forwardRef<ThreeBackgroundHandle, ThreeBackground
         prevPointerX = e.clientX;
         downTime = performance.now();
         isDragging = true;
-        turntableVelocityY = 0;
       };
 
       const onPointerMove = (e: PointerEvent) => {
@@ -429,7 +437,6 @@ export const ThreeBackground = forwardRef<ThreeBackgroundHandle, ThreeBackground
         if (Math.abs(dx) > 0 && turntableGroupRef.current) {
           const deltaAngle = dx * 0.012;
           turntableGroupRef.current.rotation.y += deltaAngle;
-          turntableVelocityY = deltaAngle;
         }
       };
 
@@ -501,20 +508,32 @@ export const ThreeBackground = forwardRef<ThreeBackgroundHandle, ThreeBackground
       const tick = () => {
         if (disposed) return;
         const delta = Math.min(clock.getDelta(), 0.05);
-        const cfg = liveConfigRef.current;
-
-        if (cfg.autoRotate && !isDragging && turntableGroupRef.current) {
-          turntableGroupRef.current.rotation.y += 0.01 * Math.max(cfg.animationSpeed, 0.2);
-        } else if (!isDragging && turntableGroupRef.current) {
-          turntableVelocityY *= 0.92;
-          if (Math.abs(turntableVelocityY) > 0.0001) {
-            turntableGroupRef.current.rotation.y += turntableVelocityY;
-          }
-        }
 
         if (mixerRef.current) {
-          mixerRef.current.timeScale = Math.max(cfg.animationSpeed, 0.1);
+          mixerRef.current.timeScale = Math.max(liveConfigRef.current.animationSpeed, 0.1);
           mixerRef.current.update(delta);
+        }
+
+        // Pulsate hand flower / lotus vivid magical glow
+        const elapsedSec = clock.getElapsedTime();
+        if (turntableGroupRef.current) {
+          const flowerPulse = 0.5 + 0.5 * Math.sin(elapsedSec * 3.5);
+          turntableGroupRef.current.traverse((obj) => {
+            const m = obj as THREE.Mesh;
+            if (m.isMesh) {
+              const mats = Array.isArray(m.material) ? m.material : [m.material];
+              for (const mat of mats) {
+                if (mat && (mat as THREE.MeshStandardMaterial).roughness !== undefined) {
+                  const sMat = mat as THREE.MeshStandardMaterial;
+                  const mName = (m.name + ' ' + (sMat.name || '')).toLowerCase();
+                  if (/flower|lotus|petal|weapon|hand|prop|item|accessory/i.test(mName)) {
+                    sMat.emissive.setHex(0xff69b4);
+                    sMat.emissiveIntensity = 0.6 + 0.6 * flowerPulse;
+                  }
+                }
+              }
+            }
+          });
         }
 
         renderer.render(scene, camera);
@@ -550,7 +569,7 @@ export const ThreeBackground = forwardRef<ThreeBackgroundHandle, ThreeBackground
       };
     }, []);
 
-    // 2. Load GLB model with crystal-clear 4K textures (anisotropy = 16) and zero emissive white-out override
+    // 2. Load GLB model with razor-sharp 4K unblurred textures (LinearFilter, LinearMipmapLinearFilter, mipMapBias = -1.0)
     useEffect(() => {
       const modelRoot = modelRootRef.current;
       if (!modelRoot) return;
@@ -609,34 +628,46 @@ export const ThreeBackground = forwardRef<ThreeBackgroundHandle, ThreeBackground
             const mesh = obj as THREE.Mesh;
             if (mesh.isMesh) {
               mesh.frustumCulled = false;
+              mesh.castShadow = true;
+              mesh.receiveShadow = true;
+
               const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
               for (const mat of mats) {
                 if (mat && (mat as THREE.MeshStandardMaterial).roughness !== undefined) {
                   const stdMat = mat as THREE.MeshStandardMaterial;
-                  stdMat.envMapIntensity = 1.0;
-                  stdMat.emissiveIntensity = 0; // ZERO out emissive self-illumination to prevent white-out wash out
+                  stdMat.envMapIntensity = 1.6;
 
-                  if (stdMat.map) {
-                    stdMat.map.colorSpace = THREE.SRGBColorSpace;
-                    stdMat.map.anisotropy = Math.min(16, maxAniso);
-                    stdMat.map.needsUpdate = true;
+                  // Remove procedural bump, keep pristine original GLB textures razor-sharp
+                  stdMat.bumpMap = null;
+                  stdMat.roughnessMap = null;
+
+                  const nameLower = (mesh.name + ' ' + (stdMat.name || '')).toLowerCase();
+                  if (/flower|lotus|petal|gold|gem|crystal|ornament|accessory|hand|weapon|prop/i.test(nameLower)) {
+                    stdMat.emissive.setHex(0xff69b4);
+                    stdMat.emissiveIntensity = 0.95;
+                  } else {
+                    stdMat.emissiveIntensity = 0.0;
                   }
-                  if (stdMat.emissiveMap) {
-                    stdMat.emissiveMap.colorSpace = THREE.SRGBColorSpace;
-                    stdMat.emissiveMap.anisotropy = Math.min(16, maxAniso);
-                    stdMat.emissiveMap.needsUpdate = true;
-                  }
-                  if (stdMat.roughnessMap) {
-                    stdMat.roughnessMap.anisotropy = Math.min(16, maxAniso);
-                    stdMat.roughnessMap.needsUpdate = true;
-                  }
-                  if (stdMat.metalnessMap) {
-                    stdMat.metalnessMap.anisotropy = Math.min(16, maxAniso);
-                    stdMat.metalnessMap.needsUpdate = true;
-                  }
-                  if (stdMat.normalMap) {
-                    stdMat.normalMap.anisotropy = Math.min(16, maxAniso);
-                    stdMat.normalMap.needsUpdate = true;
+
+                  // Sharp 4K texture filtering settings with negative mipMapBias for zero blur
+                  const textures = [
+                    stdMat.map,
+                    stdMat.emissiveMap,
+                    stdMat.roughnessMap,
+                    stdMat.metalnessMap,
+                    stdMat.normalMap,
+                  ];
+
+                  for (const tex of textures) {
+                    if (tex) {
+                      tex.colorSpace = THREE.SRGBColorSpace;
+                      tex.anisotropy = maxAniso;
+                      tex.minFilter = THREE.LinearMipmapLinearFilter;
+                      tex.magFilter = THREE.LinearFilter;
+                      tex.generateMipmaps = true;
+                      (tex as any).mipMapBias = -1.0;
+                      tex.needsUpdate = true;
+                    }
                   }
                 }
               }
