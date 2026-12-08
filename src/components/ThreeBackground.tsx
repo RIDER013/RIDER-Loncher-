@@ -59,50 +59,50 @@ const LIGHTING_PRESETS: Record<
   studio: {
     hemiSky: 0xf8fafc,
     hemiGround: 0x334155,
-    hemiIntensity: 1.85,
-    keyColor: 0xfffaf0,
-    keyIntensity: 2.55,
+    hemiIntensity: 2.1,
+    keyColor: 0xffe4b5,
+    keyIntensity: 3.2,
     fillColor: 0xe0f2fe,
-    fillIntensity: 1.5,
-    rimColor: 0x7dd3fc,
-    rimIntensity: 1.85,
-    exposure: 1.24,
+    fillIntensity: 1.8,
+    rimColor: 0xff75a0,
+    rimIntensity: 2.8,
+    exposure: 0.95,
   },
   golden: {
     hemiSky: 0xffedd5,
     hemiGround: 0x3b1f2b,
-    hemiIntensity: 1.75,
+    hemiIntensity: 2.0,
     keyColor: 0xffc978,
-    keyIntensity: 2.9,
+    keyIntensity: 3.4,
     fillColor: 0xfda4af,
-    fillIntensity: 1.25,
+    fillIntensity: 1.6,
     rimColor: 0xfde047,
-    rimIntensity: 2.1,
-    exposure: 1.28,
+    rimIntensity: 3.0,
+    exposure: 0.98,
   },
   cyber: {
     hemiSky: 0xcffafe,
     hemiGround: 0x311042,
-    hemiIntensity: 1.7,
+    hemiIntensity: 2.0,
     keyColor: 0x67e8f9,
-    keyIntensity: 2.45,
+    keyIntensity: 3.2,
     fillColor: 0xf0abfc,
-    fillIntensity: 1.7,
-    rimColor: 0x22d3ee,
-    rimIntensity: 2.4,
-    exposure: 1.26,
+    fillIntensity: 2.0,
+    rimColor: 0xff75a0,
+    rimIntensity: 3.2,
+    exposure: 0.96,
   },
   moonlight: {
     hemiSky: 0xdbeafe,
     hemiGround: 0x0f172a,
-    hemiIntensity: 1.65,
+    hemiIntensity: 1.9,
     keyColor: 0xc7d2fe,
-    keyIntensity: 2.35,
+    keyIntensity: 3.0,
     fillColor: 0x93c5fd,
-    fillIntensity: 1.35,
-    rimColor: 0xa5b4fc,
-    rimIntensity: 2.2,
-    exposure: 1.18,
+    fillIntensity: 1.7,
+    rimColor: 0x38bdf8,
+    rimIntensity: 3.0,
+    exposure: 0.92,
   },
 };
 
@@ -312,7 +312,7 @@ export const ThreeBackground = forwardRef<ThreeBackgroundHandle, ThreeBackground
       triggerInteractiveActionRef.current = triggerInteractiveAction;
     }, [triggerInteractiveAction]);
 
-    // 1. Initialize WebGLRenderer, Fixed Camera, Studio Light Rig, and Turntable Swipe Rotation
+    // 1. Initialize WebGLRenderer with standard ACESFilmic ToneMapping (exposure 0.95), Studio Lights & Aura
     useEffect(() => {
       const container = mountRef.current;
       if (!container) return;
@@ -350,10 +350,10 @@ export const ThreeBackground = forwardRef<ThreeBackgroundHandle, ThreeBackground
       });
       renderer.setClearColor(0x000000, 0);
       renderer.setSize(width, height);
-      renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
+      renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 3));
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.24;
+      renderer.toneMappingExposure = 0.95;
       rendererRef.current = renderer;
       container.appendChild(renderer.domElement);
 
@@ -362,20 +362,34 @@ export const ThreeBackground = forwardRef<ThreeBackgroundHandle, ThreeBackground
       scene.environment = envRT.texture;
       pmrem.dispose();
 
-      const hemi = new THREE.HemisphereLight(0xf8fafc, 0x334155, 1.85);
+      const hemi = new THREE.HemisphereLight(0xf8fafc, 0x334155, 2.1);
       scene.add(hemi);
 
-      const key = new THREE.DirectionalLight(0xfffaf0, 2.55);
-      key.position.set(2.8, 4.8, 5.5);
+      const key = new THREE.DirectionalLight(0xffe4b5, 3.2);
+      key.position.set(3.0, 5.0, 6.0);
       scene.add(key);
 
-      const fill = new THREE.DirectionalLight(0xe0f2fe, 1.5);
+      const fill = new THREE.DirectionalLight(0xe0f2fe, 1.8);
       fill.position.set(-3.8, 2.2, 4.2);
       scene.add(fill);
 
-      const rim = new THREE.DirectionalLight(0x7dd3fc, 1.85);
-      rim.position.set(0, 4.2, -4.5);
+      const rim = new THREE.DirectionalLight(0xff75a0, 2.8);
+      rim.position.set(-2.0, 4.0, -5.0);
       scene.add(rim);
+
+      // Subtle Glowing Ground Aura Ring beneath feet
+      const auraGeo = new THREE.RingGeometry(0.8, 1.8, 64);
+      const auraMat = new THREE.MeshBasicMaterial({
+        color: new THREE.Color('#ff75a0'),
+        transparent: true,
+        opacity: 0.18,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+      });
+      const auraMesh = new THREE.Mesh(auraGeo, auraMat);
+      auraMesh.rotation.x = -Math.PI / 2;
+      auraMesh.position.set(0, -1.55, 0);
+      scene.add(auraMesh);
 
       lightRigRef.current = { hemi, key, fill, rim, renderer };
 
@@ -413,7 +427,7 @@ export const ThreeBackground = forwardRef<ThreeBackgroundHandle, ThreeBackground
         prevPointerX = e.clientX;
 
         if (Math.abs(dx) > 0 && turntableGroupRef.current) {
-          const deltaAngle = dx * 0.012; // Free Fire / BGMI turntable sensitivity
+          const deltaAngle = dx * 0.012;
           turntableGroupRef.current.rotation.y += deltaAngle;
           turntableVelocityY = deltaAngle;
         }
@@ -492,7 +506,7 @@ export const ThreeBackground = forwardRef<ThreeBackgroundHandle, ThreeBackground
         if (cfg.autoRotate && !isDragging && turntableGroupRef.current) {
           turntableGroupRef.current.rotation.y += 0.01 * Math.max(cfg.animationSpeed, 0.2);
         } else if (!isDragging && turntableGroupRef.current) {
-          turntableVelocityY *= 0.92; // smooth inertia damping on release
+          turntableVelocityY *= 0.92;
           if (Math.abs(turntableVelocityY) > 0.0001) {
             turntableGroupRef.current.rotation.y += turntableVelocityY;
           }
@@ -536,7 +550,7 @@ export const ThreeBackground = forwardRef<ThreeBackgroundHandle, ThreeBackground
       };
     }, []);
 
-    // 2. Load the active .glb character model & center inside turntableGroup
+    // 2. Load GLB model with crystal-clear 4K textures (anisotropy = 16) and zero emissive white-out override
     useEffect(() => {
       const modelRoot = modelRootRef.current;
       if (!modelRoot) return;
@@ -588,14 +602,42 @@ export const ThreeBackground = forwardRef<ThreeBackgroundHandle, ThreeBackground
           }
 
           const model = gltf.scene;
+          const renderer = rendererRef.current;
+          const maxAniso = renderer ? renderer.capabilities.getMaxAnisotropy() : 16;
+
           model.traverse((obj) => {
             const mesh = obj as THREE.Mesh;
             if (mesh.isMesh) {
               mesh.frustumCulled = false;
               const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
               for (const mat of mats) {
-                if (mat && 'envMapIntensity' in mat) {
-                  (mat as THREE.MeshStandardMaterial).envMapIntensity = 1.05;
+                if (mat && (mat as THREE.MeshStandardMaterial).roughness !== undefined) {
+                  const stdMat = mat as THREE.MeshStandardMaterial;
+                  stdMat.envMapIntensity = 1.0;
+                  stdMat.emissiveIntensity = 0; // ZERO out emissive self-illumination to prevent white-out wash out
+
+                  if (stdMat.map) {
+                    stdMat.map.colorSpace = THREE.SRGBColorSpace;
+                    stdMat.map.anisotropy = Math.min(16, maxAniso);
+                    stdMat.map.needsUpdate = true;
+                  }
+                  if (stdMat.emissiveMap) {
+                    stdMat.emissiveMap.colorSpace = THREE.SRGBColorSpace;
+                    stdMat.emissiveMap.anisotropy = Math.min(16, maxAniso);
+                    stdMat.emissiveMap.needsUpdate = true;
+                  }
+                  if (stdMat.roughnessMap) {
+                    stdMat.roughnessMap.anisotropy = Math.min(16, maxAniso);
+                    stdMat.roughnessMap.needsUpdate = true;
+                  }
+                  if (stdMat.metalnessMap) {
+                    stdMat.metalnessMap.anisotropy = Math.min(16, maxAniso);
+                    stdMat.metalnessMap.needsUpdate = true;
+                  }
+                  if (stdMat.normalMap) {
+                    stdMat.normalMap.anisotropy = Math.min(16, maxAniso);
+                    stdMat.normalMap.needsUpdate = true;
+                  }
                 }
               }
             }
@@ -640,7 +682,6 @@ export const ThreeBackground = forwardRef<ThreeBackgroundHandle, ThreeBackground
           const baseScale = targetHeight / safeHeight;
           baseNormalizedScaleRef.current = baseScale;
 
-          // Turntable Pivot Group (rotation.y spins character strictly in place)
           const turntableGroup = new THREE.Group();
           model.position.set(-center.x, -center.y, -center.z);
           turntableGroup.add(model);
@@ -724,7 +765,7 @@ export const ThreeBackground = forwardRef<ThreeBackgroundHandle, ThreeBackground
       }
     }, [modelScale, modelPosX, modelPosY]);
 
-    // 5. Live-update studio lighting preset & brightness
+    // 5. Live-update studio lighting preset & balanced exposure
     useEffect(() => {
       const rig = lightRigRef.current;
       if (!rig) return;
@@ -744,7 +785,7 @@ export const ThreeBackground = forwardRef<ThreeBackgroundHandle, ThreeBackground
       rig.rim.color.setHex(preset.rimColor);
       rig.rim.intensity = preset.rimIntensity * mult;
 
-      rig.renderer.toneMappingExposure = preset.exposure * (0.75 + 0.25 * mult);
+      rig.renderer.toneMappingExposure = preset.exposure * mult;
     }, [lightingPreset, lightBrightness]);
 
     // 6. Trigger one-shot action animation when user presses action signal
