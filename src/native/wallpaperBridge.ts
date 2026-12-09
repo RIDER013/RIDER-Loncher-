@@ -51,6 +51,7 @@ interface RiderWallpaperPlugin {
     configJson?: string;
     customWallpaperBase64?: string;
   }>;
+  speakGreeting(): Promise<{ spoken: boolean }>;
 }
 
 interface RiderNativeBridgeInterface {
@@ -350,5 +351,22 @@ export async function loadNativeLiveConfig(): Promise<{
     return { config, customWallpaperDataUrl };
   } catch {
     return { config: null, customWallpaperDataUrl: null };
+  }
+}
+
+export async function speakGreetingVoice(): Promise<void> {
+  try {
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      const u = new SpeechSynthesisUtterance('Hii Rider!');
+      u.pitch = 1.2;
+      u.rate = 0.95;
+      window.speechSynthesis.speak(u);
+    }
+  } catch {}
+
+  if (isNativeAndroid()) {
+    try {
+      await RiderWallpaper.speakGreeting();
+    } catch {}
   }
 }

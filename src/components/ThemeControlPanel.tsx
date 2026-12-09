@@ -22,6 +22,7 @@ interface ThemeControlPanelProps {
   onRequestGalleryPick: () => void;
   onClearCustomWallpaper: () => void;
   onResetPose: () => void;
+  onUploadGlb?: (file: File) => void;
 }
 
 type PanelTab = 'character' | 'wallpaper' | 'pose';
@@ -36,6 +37,7 @@ export const ThemeControlPanel: React.FC<ThemeControlPanelProps> = ({
   onRequestGalleryPick,
   onClearCustomWallpaper,
   onResetPose,
+  onUploadGlb,
 }) => {
   const [activeTab, setActiveTab] = useState<PanelTab>('character');
   const [isExpanded, setIsExpanded] = useState(true);

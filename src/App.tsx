@@ -15,6 +15,7 @@ import {
   deleteCustomGlbModel,
   loadCustomGlbModels,
   loadCustomWallpaper,
+  saveCustomGlbModel,
   saveCustomWallpaper,
 } from './utils/storage';
 import { WallpaperLayer } from './components/WallpaperLayer';
@@ -361,6 +362,47 @@ export default function App() {
     );
   }, []);
 
+  const handleUploadGlb = useCallback(async (file: File) => {
+    try {
+      const buffer = await file.arrayBuffer();
+      const id = `upload:${Date.now()}:${file.name}`;
+      const record = {
+        id,
+        name: file.name.replace(/\.[^/.]+$/, ''),
+        fileName: file.name,
+        sizeBytes: file.size,
+        buffer,
+        addedAt: Date.now(),
+      };
+      await saveCustomGlbModel(record);
+      const blob = new Blob([buffer], { type: 'model/gltf-binary' });
+      const url = URL.createObjectURL(blob);
+      objectUrlsRef.current.push(url);
+
+      const newEntry: CharacterModelEntry = {
+        id,
+        name: record.name,
+        fileName: file.name,
+        url,
+        source: 'uploaded',
+        sizeBytes: file.size,
+      };
+
+      setUploadedGlbs((prev) => [newEntry, ...prev]);
+      setSettings((prev) => ({
+        ...prev,
+        activeModel: id,
+        activeAnimationClip: '',
+        isPlayingAnimation: true,
+      }));
+      setUploadNotice(`Successfully loaded character ${file.name}`);
+      setTimeout(() => setUploadNotice(null), 3000);
+    } catch {
+      setUploadNotice('Failed to load .glb character model');
+      setTimeout(() => setUploadNotice(null), 3000);
+    }
+  }, []);
+
   const handleClearCustomWallpaper = useCallback(() => {
     void saveCustomWallpaper(null);
     setCustomWallpaperUrl(null);
@@ -555,7 +597,26 @@ export default function App() {
                 <span>Back</span>
               </button>
             ) : (
-              <div />
+              <a
+                href="https://youtube.com/@me_rider_07_yt?si=FgAGA7V6oI4ScnY0"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="pointer-events-auto flex items-center gap-2 py-1 px-1 rounded-xl hover:bg-white/10 transition-all group"
+              >
+                <img
+                  src={LAUNCHER_ICON_URL}
+                  alt="RIDER"
+                  className="w-7 h-7 rounded-xl object-cover shadow-md border border-white/20 group-hover:scale-105 transition-transform"
+                />
+                <span
+                  className="text-sm font-bold tracking-wider text-white animate-pulse"
+                  style={{
+                    textShadow: '2px 2px 8px rgba(56, 189, 248, 1), 0 0 18px rgba(56, 189, 248, 0.85), 0 2px 4px rgba(0, 0, 0, 0.9)',
+                  }}
+                >
+                  尺丨ᗪ乇尺
+                </span>
+              </a>
             )}
 
             {viewMode === 'customize' && (
@@ -582,6 +643,7 @@ export default function App() {
               onRequestGalleryPick={handleRequestGalleryPick}
               onClearCustomWallpaper={handleClearCustomWallpaper}
               onResetPose={handleResetPose}
+              onUploadGlb={handleUploadGlb}
             />
           ) : (
             <div className="pointer-events-auto w-full px-4 pb-6 flex flex-col gap-3">

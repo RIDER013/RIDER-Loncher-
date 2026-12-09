@@ -153,6 +153,28 @@ public class WallpaperPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void speakGreeting(PluginCall call) {
+        final Context context = getContext().getApplicationContext();
+        executor.execute(() -> {
+            try {
+                android.speech.tts.TextToSpeech tts = new android.speech.tts.TextToSpeech(context, status -> {
+                    if (status == android.speech.tts.TextToSpeech.SUCCESS) {
+                        tts.setLanguage(java.util.Locale.US);
+                        tts.setPitch(1.2f);
+                        tts.setSpeechRate(0.95f);
+                        tts.speak("Hii Rider!", android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "greeting_utterance");
+                    }
+                });
+                JSObject result = new JSObject();
+                result.put("spoken", true);
+                call.resolve(result);
+            } catch (Exception e) {
+                call.reject("Failed to speak greeting: " + e.getMessage(), e);
+            }
+        });
+    }
+
+    @PluginMethod
     public void openLiveWallpaperSetter(PluginCall call) {
         final String target = call.getString("target", "both");
         final String configJson = call.getString("configJson", "{}");

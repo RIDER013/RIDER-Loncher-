@@ -10,6 +10,7 @@ import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { CharacterModelEntry, LightingPreset } from '../types';
 
+
 export interface ThreeBackgroundHandle {
   captureCanvas: () => HTMLCanvasElement | null;
 }
@@ -232,6 +233,10 @@ export const ThreeBackground = forwardRef<ThreeBackgroundHandle, ThreeBackground
     const baseNormalizedScaleRef = useRef<number>(1);
     const framedSizeRef = useRef<THREE.Vector3>(new THREE.Vector3(1.6, 3.2, 1.4));
     const turntableGroupRef = useRef<THREE.Group | null>(null);
+
+    const isGreetingRef = useRef(true);
+    const greetingTimerRef = useRef(0);
+    const hasSpokenGreetingRef = useRef(false);
 
     const onAnimationsLoadedRef = useRef(onAnimationsLoaded);
     const onActionTriggeredRef = useRef(onActionTriggered);
@@ -514,6 +519,57 @@ export const ThreeBackground = forwardRef<ThreeBackgroundHandle, ThreeBackground
           mixerRef.current.update(delta);
         }
 
+        // Handle welcoming hand-wave greeting animation
+        if (isGreetingRef.current && modelRootRef.current) {
+          greetingTimerRef.current += delta;
+          const t = greetingTimerRef.current;
+          const leftArm = modelRootRef.current.getObjectByName('LeftArm') || modelRootRef.current.getObjectByName('left_arm');
+          const leftForeArm = modelRootRef.current.getObjectByName('LeftForeArm') || modelRootRef.current.getObjectByName('left_forearm');
+          const leftHand = modelRootRef.current.getObjectByName('LeftHand') || modelRootRef.current.getObjectByName('left_hand');
+          const head = modelRootRef.current.getObjectByName('Head') || modelRootRef.current.getObjectByName('head');
+
+          if (t <= 2.5) {
+            if (leftArm) {
+              const rFactor = Math.min(1, t / 0.5);
+              leftArm.rotation.z = THREE.MathUtils.lerp(leftArm.rotation.z, 0.85 * rFactor, 0.12);
+              leftArm.rotation.x = THREE.MathUtils.lerp(leftArm.rotation.x, -0.35 * rFactor, 0.12);
+            }
+            if (leftForeArm) {
+              const rFactor = Math.min(1, t / 0.5);
+              leftForeArm.rotation.y = THREE.MathUtils.lerp(leftForeArm.rotation.y, 0.55 * rFactor, 0.12);
+            }
+            if (leftHand && t > 0.4) {
+              const waveCycle = Math.sin((t - 0.4) * 14) * 0.5;
+              leftHand.rotation.z = waveCycle;
+            }
+            if (head) {
+              const nFactor = Math.min(1, t / 0.4);
+              head.rotation.y = THREE.MathUtils.lerp(head.rotation.y, 0.15 * nFactor, 0.12);
+              head.rotation.x = THREE.MathUtils.lerp(head.rotation.x, -0.05 * nFactor, 0.12);
+            }
+
+
+          } else {
+            if (leftArm) {
+              leftArm.rotation.z = THREE.MathUtils.lerp(leftArm.rotation.z, 0, 0.08);
+              leftArm.rotation.x = THREE.MathUtils.lerp(leftArm.rotation.x, 0, 0.08);
+            }
+            if (leftForeArm) {
+              leftForeArm.rotation.y = THREE.MathUtils.lerp(leftForeArm.rotation.y, 0, 0.08);
+            }
+            if (leftHand) {
+              leftHand.rotation.z = THREE.MathUtils.lerp(leftHand.rotation.z, 0, 0.08);
+            }
+            if (head) {
+              head.rotation.y = THREE.MathUtils.lerp(head.rotation.y, 0, 0.08);
+              head.rotation.x = THREE.MathUtils.lerp(head.rotation.x, 0, 0.08);
+            }
+            if (t > 3.2) {
+              isGreetingRef.current = false;
+            }
+          }
+        }
+
         // Pulsate hand flower / lotus vivid magical glow
         const elapsedSec = clock.getElapsedTime();
         if (turntableGroupRef.current) {
@@ -637,7 +693,6 @@ export const ThreeBackground = forwardRef<ThreeBackgroundHandle, ThreeBackground
                   const stdMat = mat as THREE.MeshStandardMaterial;
                   stdMat.envMapIntensity = 1.6;
 
-                  // Remove procedural bump, keep pristine original GLB textures razor-sharp
                   stdMat.bumpMap = null;
                   stdMat.roughnessMap = null;
 
@@ -649,7 +704,6 @@ export const ThreeBackground = forwardRef<ThreeBackgroundHandle, ThreeBackground
                     stdMat.emissiveIntensity = 0.0;
                   }
 
-                  // Sharp 4K texture filtering settings with negative mipMapBias for zero blur
                   const textures = [
                     stdMat.map,
                     stdMat.emissiveMap,
@@ -737,6 +791,11 @@ export const ThreeBackground = forwardRef<ThreeBackgroundHandle, ThreeBackground
             cameraRef.current.position.copy(pose.position);
             cameraRef.current.lookAt(0, 0, 0);
           }
+
+          // Trigger welcoming hand-wave greeting & voice on load
+          isGreetingRef.current = true;
+          greetingTimerRef.current = 0;
+          hasSpokenGreetingRef.current = false;
 
           setLoadProgress(null);
           setLoadError(null);
