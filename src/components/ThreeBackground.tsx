@@ -353,12 +353,13 @@ export const ThreeBackground = forwardRef<ThreeBackgroundHandle, ThreeBackground
         alpha: true,
         powerPreference: 'high-performance',
       });
+      const isWallpaperMode = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('wallpaperMode') === '1';
       renderer.setClearColor(0x000000, 0);
       renderer.setSize(width, height);
-      renderer.setPixelRatio(Math.max(window.devicePixelRatio, 3));
+      renderer.setPixelRatio(isWallpaperMode ? Math.min(window.devicePixelRatio, 2) : Math.max(window.devicePixelRatio, 3));
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.05;
+      renderer.toneMappingExposure = isWallpaperMode ? 1.15 : 1.05;
 
       // Enable Crisp Soft Shadows
       renderer.shadowMap.enabled = true;

@@ -119,7 +119,7 @@ public class LiveWallpaperService extends WallpaperService {
 
     private class RiderLiveEngine extends Engine {
         private final Handler mainHandler = new Handler(Looper.getMainLooper());
-        private final Paint bitmapPaint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
+        private final Paint bitmapPaint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.DITHER_FLAG);
 
         private VirtualDisplay virtualDisplay;
         private WallpaperPresentation presentation;
@@ -144,18 +144,20 @@ public class LiveWallpaperService extends WallpaperService {
             }
         };
 
-        private final Runnable softwareFrameLoop = new Runnable() {
+        private final android.view.Choreographer.FrameCallback frameCallback = new android.view.Choreographer.FrameCallback() {
             @Override
-            public void run() {
+            public void doFrame(long frameTimeNanos) {
                 if (!visible || !useSoftwareFallback) return;
                 drawSoftwareFrame();
-                mainHandler.postDelayed(this, 33L);
+                android.view.Choreographer.getInstance().postFrameCallback(this);
             }
         };
 
         @Override
         public void onCreate(SurfaceHolder surfaceHolder) {
             super.onCreate(surfaceHolder);
+            surfaceHolder.setFormat(android.graphics.PixelFormat.RGBA_8888);
+            bitmapPaint.setAlpha(255);
             setTouchEventsEnabled(true);
             loadFallbackSnapshot();
 
@@ -186,7 +188,7 @@ public class LiveWallpaperService extends WallpaperService {
         public void onVisibilityChanged(boolean isVisible) {
             super.onVisibilityChanged(isVisible);
             visible = isVisible;
-            mainHandler.removeCallbacks(softwareFrameLoop);
+            android.view.Choreographer.getInstance().removeFrameCallback(frameCallback);
 
             mainHandler.post(() -> {
                 if (isVisible) {
@@ -200,7 +202,7 @@ public class LiveWallpaperService extends WallpaperService {
                         webView.onResume();
                     }
                     if (useSoftwareFallback) {
-                        mainHandler.post(softwareFrameLoop);
+                        android.view.Choreographer.getInstance().postFrameCallback(frameCallback);
                     }
                 } else {
                     if (webView != null) {
@@ -230,14 +232,14 @@ public class LiveWallpaperService extends WallpaperService {
         public void onSurfaceDestroyed(SurfaceHolder holder) {
             super.onSurfaceDestroyed(holder);
             visible = false;
-            mainHandler.removeCallbacks(softwareFrameLoop);
+            android.view.Choreographer.getInstance().removeFrameCallback(frameCallback);
             mainHandler.post(this::releaseSurfaceRenderer);
         }
 
         @Override
         public void onDestroy() {
             visible = false;
-            mainHandler.removeCallbacks(softwareFrameLoop);
+            android.view.Choreographer.getInstance().removeFrameCallback(frameCallback);
             try {
                 unregisterReceiver(configReceiver);
             } catch (IllegalArgumentException ignored) {
