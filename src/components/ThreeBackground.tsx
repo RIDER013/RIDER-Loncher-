@@ -392,20 +392,7 @@ export const ThreeBackground = forwardRef<ThreeBackgroundHandle, ThreeBackground
       rim.position.set(-2.0, 4.0, -5.0);
       scene.add(rim);
 
-      // Subtle Glowing Ground Aura Ring beneath feet
-      const auraGeo = new THREE.RingGeometry(0.8, 1.8, 64);
-      const auraMat = new THREE.MeshBasicMaterial({
-        color: new THREE.Color('#ff75a0'),
-        transparent: true,
-        opacity: 0.25,
-        side: THREE.DoubleSide,
-        blending: THREE.AdditiveBlending,
-      });
-      const auraMesh = new THREE.Mesh(auraGeo, auraMat);
-      auraMesh.rotation.x = -Math.PI / 2;
-      auraMesh.position.set(0, -1.55, 0);
-      auraMesh.receiveShadow = true;
-      scene.add(auraMesh);
+
 
       lightRigRef.current = { hemi, key, fill, rim, renderer };
 
