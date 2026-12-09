@@ -346,7 +346,7 @@ public class LiveWallpaperService extends WallpaperService {
             }
             drawSoftwareFrame();
             if (visible) {
-                mainHandler.post(softwareFrameLoop);
+                android.view.Choreographer.getInstance().postFrameCallback(frameCallback);
             }
         }
 
