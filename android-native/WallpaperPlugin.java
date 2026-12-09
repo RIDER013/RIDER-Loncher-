@@ -152,13 +152,15 @@ public class WallpaperPlugin extends Plugin {
         });
     }
 
+    private android.speech.tts.TextToSpeech tts = null;
+
     @PluginMethod
     public void speakGreeting(PluginCall call) {
         final Context context = getContext().getApplicationContext();
         executor.execute(() -> {
             try {
-                android.speech.tts.TextToSpeech tts = new android.speech.tts.TextToSpeech(context, status -> {
-                    if (status == android.speech.tts.TextToSpeech.SUCCESS) {
+                tts = new android.speech.tts.TextToSpeech(context, status -> {
+                    if (status == android.speech.tts.TextToSpeech.SUCCESS && tts != null) {
                         tts.setLanguage(java.util.Locale.US);
                         tts.setPitch(1.2f);
                         tts.setSpeechRate(0.95f);
