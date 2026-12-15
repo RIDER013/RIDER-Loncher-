@@ -7,12 +7,10 @@ import React, { useState } from 'react';
 import {
   CharacterModelEntry,
   LightingPreset,
-  OutfitThemeId,
-  ShoesStyleId,
   ThemeSettings,
 } from '../types';
 import { DEFAULT_WALLPAPER } from '../data/wallpapers';
-import { ChevronDown, ChevronUp, Hand } from 'lucide-react';
+import { ChevronDown, ChevronUp } from 'lucide-react';
 
 interface ThemeControlPanelProps {
   settings: ThemeSettings;
@@ -24,58 +22,10 @@ interface ThemeControlPanelProps {
   onRequestGalleryPick: () => void;
   onClearCustomWallpaper: () => void;
   onResetPose: () => void;
-  onTriggerWaveHi: () => void;
-  isWavingHi: boolean;
   onUploadGlb?: (file: File) => void;
 }
 
 type PanelTab = 'character' | 'wallpaper' | 'pose';
-type CharacterSubTab = 'outfit' | 'shoes';
-
-const OUTFIT_THEME_OPTIONS: {
-  id: OutfitThemeId;
-  label: string;
-  swatch: string;
-}[] = [
-  {
-    id: 'lotus_princess',
-    label: 'Lotus Princess',
-    swatch: 'linear-gradient(135deg, #f9a8d4 0%, #fbbf24 100%)',
-  },
-  {
-    id: 'royal_crimson',
-    label: 'Royal Crimson',
-    swatch: 'linear-gradient(135deg, #881337 0%, #f59e0b 100%)',
-  },
-];
-
-const SHOES_STYLE_OPTIONS: {
-  id: ShoesStyleId;
-  label: string;
-  swatch: string;
-}[] = [
-  {
-    id: 'classic_gold',
-    label: 'Classic Gold Heels',
-    swatch: 'linear-gradient(135deg, #fde68a 0%, #d97706 100%)',
-  },
-  {
-    id: 'neon_cyber',
-    label: 'Neon Cyber Boots',
-    swatch: 'linear-gradient(135deg, #0f172a 0%, #00f0ff 55%, #ff2bd6 100%)',
-  },
-  {
-    id: 'crystal_white',
-    label: 'Crystal White',
-    swatch: 'linear-gradient(135deg, #ffffff 0%, #bae6fd 100%)',
-  },
-  {
-    id: 'obsidian_black',
-    label: 'Obsidian Black',
-    swatch: 'linear-gradient(135deg, #09090b 0%, #52525b 100%)',
-  },
-];
-
 
 export const ThemeControlPanel: React.FC<ThemeControlPanelProps> = ({
   settings,
@@ -87,11 +37,9 @@ export const ThemeControlPanel: React.FC<ThemeControlPanelProps> = ({
   onRequestGalleryPick,
   onClearCustomWallpaper,
   onResetPose,
-  onTriggerWaveHi,
-  isWavingHi,
+  onUploadGlb,
 }) => {
   const [activeTab, setActiveTab] = useState<PanelTab>('character');
-  const [characterSubTab, setCharacterSubTab] = useState<CharacterSubTab>('outfit');
   const [isExpanded, setIsExpanded] = useState(true);
 
   const lightingOptions: { id: LightingPreset; label: string }[] = [
@@ -113,7 +61,7 @@ export const ThemeControlPanel: React.FC<ThemeControlPanelProps> = ({
               [
                 { id: 'character', label: 'Character' },
                 { id: 'wallpaper', label: 'Wallpaper' },
-                { id: 'pose', label: 'Lighting' },
+                { id: 'pose', label: 'Pose & Light' },
               ] as const
             ).map((tab) => {
               const isActive = activeTab === tab.id && isExpanded;
@@ -154,7 +102,7 @@ export const ThemeControlPanel: React.FC<ThemeControlPanelProps> = ({
 
         {/* Transparent Customization Body */}
         {isExpanded && (
-          <div className="px-3.5 py-3 max-h-[255px] overflow-y-auto flex flex-col gap-2.5">
+          <div className="px-3.5 py-3 max-h-[245px] overflow-y-auto flex flex-col gap-3">
             {uploadNotice && (
               <div
                 className="px-3 py-1.5 rounded-xl bg-white/8 border border-white/20 text-white text-xs text-center"
@@ -164,7 +112,7 @@ export const ThemeControlPanel: React.FC<ThemeControlPanelProps> = ({
               </div>
             )}
 
-            {/* CHARACTER TAB: Maya + Wave Hi + Pose / Outfit / Shoes / Hair Customization */}
+            {/* CHARACTER TAB: Clean Text-Only Cards (Maya) */}
             {activeTab === 'character' && (
               <div className="flex flex-col gap-2.5">
                 <div className="grid grid-cols-2 gap-2">
@@ -188,7 +136,7 @@ export const ThemeControlPanel: React.FC<ThemeControlPanelProps> = ({
                               isPlayingAnimation: true,
                             })
                           }
-                          className="w-full min-h-[38px] px-3 text-xs font-semibold tracking-wide text-center truncate"
+                          className="w-full min-h-[44px] px-3 text-sm font-semibold tracking-wide text-center truncate"
                           style={{ textShadow: '0 1px 5px rgba(0,0,0,0.8)' }}
                         >
                           {model.name}
@@ -198,7 +146,7 @@ export const ThemeControlPanel: React.FC<ThemeControlPanelProps> = ({
                           <button
                             type="button"
                             onClick={() => onDeleteCustomGlb(model.id)}
-                            className="absolute right-2 min-h-[24px] min-w-[24px] rounded-lg text-white/75 hover:text-white text-xs font-medium flex items-center justify-center"
+                            className="absolute right-2 min-h-[26px] min-w-[26px] rounded-lg text-white/75 hover:text-white text-xs font-medium flex items-center justify-center"
                             aria-label={`Remove ${model.name}`}
                           >
                             ×
@@ -207,111 +155,7 @@ export const ThemeControlPanel: React.FC<ThemeControlPanelProps> = ({
                       </div>
                     );
                   })}
-
-                  <button
-                    type="button"
-                    onClick={onTriggerWaveHi}
-                    className={`min-h-[38px] px-3 rounded-2xl border text-xs font-semibold tracking-wide flex items-center justify-center gap-1.5 transition-all active:scale-[0.98] ${
-                      isWavingHi
-                        ? 'border-sky-300/85 bg-sky-400/20 text-white'
-                        : 'border-white/35 bg-white/8 hover:bg-white/16 hover:border-white/60 text-white'
-                    }`}
-                    style={{ textShadow: '0 1px 5px rgba(0,0,0,0.8)' }}
-                  >
-                    <Hand className="w-3.5 h-3.5 shrink-0" />
-                    <span className="truncate">
-                      {isWavingHi ? 'Waving Hi...' : 'Wave Hi'}
-                    </span>
-                  </button>
                 </div>
-
-                {/* Compact Customization Category Selector: Outfit / Shoes */}
-                <div className="grid grid-cols-2 gap-1.5">
-                  {(
-                    [
-                      { id: 'outfit', label: 'Outfit' },
-                      { id: 'shoes', label: 'Shoes' },
-                    ] as const
-                  ).map((sub) => {
-                    const active = characterSubTab === sub.id;
-                    return (
-                      <button
-                        key={sub.id}
-                        type="button"
-                        onClick={() => setCharacterSubTab(sub.id)}
-                        className={`min-h-[30px] rounded-xl text-[11px] font-medium border transition-colors ${
-                          active
-                            ? 'border-white/70 bg-white/14 text-white'
-                            : 'border-white/18 bg-transparent text-white/75 hover:border-white/35 hover:text-white'
-                        }`}
-                        style={{ textShadow: '0 1px 4px rgba(0,0,0,0.8)' }}
-                      >
-                        {sub.label}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {/* 1. Outfits / Clothes Themes */}
-                {characterSubTab === 'outfit' && (
-                  <div className="grid grid-cols-2 gap-1.5">
-                    {OUTFIT_THEME_OPTIONS.map((opt) => {
-                      const active = settings.outfitTheme === opt.id;
-                      return (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          onClick={() => onUpdateSettings({ outfitTheme: opt.id })}
-                          className={`min-h-[40px] px-2.5 py-1.5 rounded-xl border transition-all flex items-center gap-2 ${
-                            active
-                              ? 'border-white/80 bg-white/14 text-white'
-                              : 'border-white/20 bg-transparent text-white/80 hover:border-white/40 hover:text-white'
-                          }`}
-                          style={{ textShadow: '0 1px 4px rgba(0,0,0,0.85)' }}
-                        >
-                          <span
-                            className="w-4 h-4 rounded-full shrink-0 border border-white/50"
-                            style={{ background: opt.swatch }}
-                          />
-                          <span className="text-[11px] font-semibold leading-tight truncate">
-                            {opt.label}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-
-                {/* 3. Shoes & Footwear Style */}
-                {characterSubTab === 'shoes' && (
-                  <div className="grid grid-cols-2 gap-1.5">
-                    {SHOES_STYLE_OPTIONS.map((opt) => {
-                      const active = settings.shoesStyle === opt.id;
-                      return (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          onClick={() => onUpdateSettings({ shoesStyle: opt.id })}
-                          className={`min-h-[40px] px-2.5 py-1.5 rounded-xl border transition-all flex items-center gap-2 ${
-                            active
-                              ? 'border-white/80 bg-white/14 text-white'
-                              : 'border-white/20 bg-transparent text-white/80 hover:border-white/40 hover:text-white'
-                          }`}
-                          style={{ textShadow: '0 1px 4px rgba(0,0,0,0.85)' }}
-                        >
-                          <span
-                            className="w-4 h-4 rounded-full shrink-0 border border-white/50"
-                            style={{ background: opt.swatch }}
-                          />
-                          <span className="text-[11px] font-semibold leading-tight truncate">
-                            {opt.label}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-
               </div>
             )}
 
@@ -561,16 +405,15 @@ export const ThemeControlPanel: React.FC<ThemeControlPanelProps> = ({
 
                   <button
                     type="button"
-                    onClick={onTriggerWaveHi}
-                    className={`shrink-0 min-h-[32px] px-2.5 rounded-xl border text-[11px] font-medium flex items-center gap-1 transition-colors active:scale-[0.98] ${
-                      isWavingHi
-                        ? 'border-sky-300/85 bg-sky-400/20 text-white'
-                        : 'border-white/30 bg-white/8 hover:bg-white/14 text-white'
+                    onClick={() => onUpdateSettings({ autoRotate: !settings.autoRotate })}
+                    className={`shrink-0 min-h-[32px] px-3 rounded-xl border text-[11px] font-medium transition-colors ${
+                      settings.autoRotate
+                        ? 'border-white/75 bg-white/14 text-white'
+                        : 'border-white/20 bg-transparent text-white/80'
                     }`}
                     style={{ textShadow: '0 1px 4px rgba(0,0,0,0.8)' }}
                   >
-                    <Hand className="w-3.5 h-3.5" />
-                    <span>Wave Hi</span>
+                    Rotate: {settings.autoRotate ? 'On' : 'Off'}
                   </button>
                 </div>
               </>
