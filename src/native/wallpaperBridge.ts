@@ -17,6 +17,9 @@ export interface LiveThemePayload {
   modelPosY: number;
   lightingPreset: ThemeSettings['lightingPreset'];
   lightBrightness: number;
+  standingPose?: ThemeSettings['standingPose'];
+  outfitTheme?: ThemeSettings['outfitTheme'];
+  shoesStyle?: ThemeSettings['shoesStyle'];
   animationSpeed: number;
   autoRotate: boolean;
   activeAnimationClip: string;
@@ -211,6 +214,9 @@ export async function applyThemeWallpaper(options: {
     modelPosY: settings.modelPosY,
     lightingPreset: settings.lightingPreset,
     lightBrightness: settings.lightBrightness,
+    standingPose: settings.standingPose,
+    outfitTheme: settings.outfitTheme,
+    shoesStyle: settings.shoesStyle,
     animationSpeed: settings.animationSpeed,
     autoRotate: settings.autoRotate,
     activeAnimationClip: settings.activeAnimationClip,

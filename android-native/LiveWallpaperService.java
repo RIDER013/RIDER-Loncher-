@@ -130,6 +130,7 @@ public class LiveWallpaperService extends WallpaperService {
         private boolean visible = false;
         private boolean useSoftwareFallback = false;
         private boolean webReady = false;
+        private boolean pendingWakeWave = false;
         private int surfaceWidth = 1080;
         private int surfaceHeight = 1920;
 
@@ -153,6 +154,25 @@ public class LiveWallpaperService extends WallpaperService {
             }
         };
 
+        private final BroadcastReceiver screenWakeReceiver = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, Intent intent) {
+                if (intent == null || intent.getAction() == null) return;
+                String action = intent.getAction();
+                if (Intent.ACTION_SCREEN_OFF.equals(action)) {
+                    pendingWakeWave = true;
+                } else if (
+                    Intent.ACTION_SCREEN_ON.equals(action) ||
+                    Intent.ACTION_USER_PRESENT.equals(action)
+                ) {
+                    if (pendingWakeWave && visible) {
+                        pendingWakeWave = false;
+                        dispatchScreenWakeToWebView();
+                    }
+                }
+            }
+        };
+
         @Override
         public void onCreate(SurfaceHolder surfaceHolder) {
             super.onCreate(surfaceHolder);
@@ -166,6 +186,16 @@ public class LiveWallpaperService extends WallpaperService {
                 registerReceiver(configReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
             } else {
                 registerReceiver(configReceiver, filter);
+            }
+
+            IntentFilter screenFilter = new IntentFilter();
+            screenFilter.addAction(Intent.ACTION_SCREEN_OFF);
+            screenFilter.addAction(Intent.ACTION_SCREEN_ON);
+            screenFilter.addAction(Intent.ACTION_USER_PRESENT);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(screenWakeReceiver, screenFilter, Context.RECEIVER_EXPORTED);
+            } else {
+                registerReceiver(screenWakeReceiver, screenFilter);
             }
         }
 
@@ -200,6 +230,10 @@ public class LiveWallpaperService extends WallpaperService {
                     }
                     if (webView != null) {
                         webView.onResume();
+                        if (pendingWakeWave) {
+                            pendingWakeWave = false;
+                            dispatchScreenWakeToWebView();
+                        }
                     }
                     if (useSoftwareFallback) {
                         android.view.Choreographer.getInstance().postFrameCallback(frameCallback);
@@ -242,6 +276,11 @@ public class LiveWallpaperService extends WallpaperService {
             android.view.Choreographer.getInstance().removeFrameCallback(frameCallback);
             try {
                 unregisterReceiver(configReceiver);
+            } catch (IllegalArgumentException ignored) {
+                // Already unregistered
+            }
+            try {
+                unregisterReceiver(screenWakeReceiver);
             } catch (IllegalArgumentException ignored) {
                 // Already unregistered
             }
@@ -475,6 +514,18 @@ public class LiveWallpaperService extends WallpaperService {
                     "window.dispatchEvent(new Event('rider-live-config-update'));";
                 webView.evaluateJavascript(script, null);
             });
+        }
+
+        private void dispatchScreenWakeToWebView() {
+            if (webView == null || !webReady) return;
+            mainHandler.postDelayed(() -> {
+                if (webView != null && visible) {
+                    webView.evaluateJavascript(
+                        "window.dispatchEvent(new Event('rider-screen-wake'));",
+                        null
+                    );
+                }
+            }, 90);
         }
 
         private void layoutOffscreenWebView(int width, int height) {

@@ -17,6 +17,16 @@ export interface WallpaperPreset {
 
 export type LightingPreset = 'studio' | 'golden' | 'cyber' | 'moonlight';
 
+export type StandingPoseId = 'default' | 'simple' | 'hand_on_hip' | 'crossed_arms';
+
+export type OutfitThemeId = 'lotus_princess' | 'royal_crimson';
+
+export type ShoesStyleId =
+  | 'classic_gold'
+  | 'neon_cyber'
+  | 'crystal_white'
+  | 'obsidian_black';
+
 export type WallpaperTarget = 'home' | 'lock' | 'both';
 
 export interface ThemeSettings {
@@ -31,6 +41,9 @@ export interface ThemeSettings {
   modelPosY: number;
   lightingPreset: LightingPreset;
   lightBrightness: number;
+  standingPose: StandingPoseId;
+  outfitTheme: OutfitThemeId;
+  shoesStyle: ShoesStyleId;
   wallpaperId: string;
   wallpaperDim: number;
   deviceFrame: boolean;

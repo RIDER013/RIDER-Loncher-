@@ -7,6 +7,9 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { DISCOVERED_GLB_MODELS } from 'virtual:glb-models';
 import {
   CharacterModelEntry,
+  OutfitThemeId,
+  ShoesStyleId,
+  StandingPoseId,
   ThemeSettings,
   WallpaperTarget,
 } from './types';
@@ -72,6 +75,39 @@ function resolveModelId(candidate: string | null | undefined): string | null {
   return null;
 }
 
+const VALID_POSES: readonly StandingPoseId[] = ['default', 'simple', 'hand_on_hip', 'crossed_arms'];
+const VALID_OUTFITS: readonly OutfitThemeId[] = [
+  'lotus_princess',
+  'royal_crimson',
+];
+const VALID_SHOES: readonly ShoesStyleId[] = [
+  'classic_gold',
+  'neon_cyber',
+  'crystal_white',
+  'obsidian_black',
+];
+
+function normalizeStandingPose(_val: unknown): StandingPoseId {
+  return 'default';
+}
+
+function normalizeOutfitTheme(val: unknown): OutfitThemeId {
+  if (typeof val === 'string') {
+    if ((VALID_OUTFITS as readonly string[]).includes(val)) return val as OutfitThemeId;
+  }
+  return 'lotus_princess';
+}
+
+function normalizeShoesStyle(val: unknown): ShoesStyleId {
+  if (typeof val === 'string') {
+    if (val === 'cyber_boots') return 'neon_cyber';
+    if (val === 'combat_boots') return 'obsidian_black';
+    if (val === 'white_sneakers') return 'crystal_white';
+    if ((VALID_SHOES as readonly string[]).includes(val)) return val as ShoesStyleId;
+  }
+  return 'classic_gold';
+}
+
 const DEFAULT_SETTINGS: ThemeSettings = {
   activeModel: DEFAULT_MODEL_ID,
   animationSpeed: 1.0,
@@ -84,6 +120,9 @@ const DEFAULT_SETTINGS: ThemeSettings = {
   modelPosY: 0.14,
   lightingPreset: 'studio',
   lightBrightness: 1.0,
+  standingPose: 'default',
+  outfitTheme: 'lotus_princess',
+  shoesStyle: 'classic_gold',
   wallpaperId: DEFAULT_WALLPAPER.id,
   wallpaperDim: 0.1,
   deviceFrame: true,
@@ -141,6 +180,9 @@ export default function App() {
           modelPosY: config.modelPosY ?? base.modelPosY,
           lightingPreset: config.lightingPreset ?? base.lightingPreset,
           lightBrightness: config.lightBrightness ?? base.lightBrightness,
+          standingPose: config.standingPose ?? base.standingPose,
+          outfitTheme: config.outfitTheme ?? base.outfitTheme,
+          shoesStyle: config.shoesStyle ?? base.shoesStyle,
           animationSpeed: config.animationSpeed ?? base.animationSpeed,
           autoRotate: config.autoRotate ?? base.autoRotate,
           activeAnimationClip: config.activeAnimationClip ?? base.activeAnimationClip,
@@ -163,6 +205,9 @@ export default function App() {
     if (base.wallpaperId !== DEFAULT_WALLPAPER.id && base.wallpaperId !== 'custom') {
       base.wallpaperId = DEFAULT_WALLPAPER.id;
     }
+    base.standingPose = normalizeStandingPose(base.standingPose);
+    base.outfitTheme = normalizeOutfitTheme(base.outfitTheme);
+    base.shoesStyle = normalizeShoesStyle(base.shoesStyle);
     base.isPlayingAnimation = true;
     base.tapToAnimate = true;
     return base;
@@ -176,6 +221,7 @@ export default function App() {
     return null;
   });
   const [reset3dSignal, setReset3dSignal] = useState(0);
+  const [isWavingHi, setIsWavingHi] = useState(false);
 
   const [viewMode, setViewMode] = useState<'customize' | 'preview'>('customize');
   const [selectedTarget, setSelectedTarget] = useState<WallpaperTarget>('both');
@@ -221,6 +267,9 @@ export default function App() {
             modelPosY: config.modelPosY ?? prev.modelPosY,
             lightingPreset: config.lightingPreset ?? prev.lightingPreset,
             lightBrightness: config.lightBrightness ?? prev.lightBrightness,
+            standingPose: normalizeStandingPose(config.standingPose ?? prev.standingPose),
+            outfitTheme: normalizeOutfitTheme(config.outfitTheme ?? prev.outfitTheme),
+            shoesStyle: normalizeShoesStyle(config.shoesStyle ?? prev.shoesStyle),
             animationSpeed: config.animationSpeed ?? prev.animationSpeed,
             autoRotate: config.autoRotate ?? prev.autoRotate,
             activeAnimationClip: config.activeAnimationClip ?? prev.activeAnimationClip,
@@ -421,11 +470,16 @@ export default function App() {
       modelPosY: 0.14,
       lightingPreset: 'studio',
       lightBrightness: 1.0,
+      standingPose: 'default',
       animationSpeed: 1.0,
       autoRotate: false,
     });
     setReset3dSignal((n) => n + 1);
   }, [updateSettings]);
+
+  const handleTriggerWaveHi = useCallback(() => {
+    threeRef.current?.triggerWaveHi();
+  }, []);
 
   const handleEnterPreview = useCallback(() => {
     setApplyFeedback(null);
@@ -505,6 +559,9 @@ export default function App() {
           modelPosY={settings.modelPosY}
           lightingPreset={settings.lightingPreset}
           lightBrightness={settings.lightBrightness}
+          standingPose={settings.standingPose}
+          outfitTheme={settings.outfitTheme}
+          shoesStyle={settings.shoesStyle}
           resetSignal={reset3dSignal}
           triggerActionSignal={0}
           onAnimationsLoaded={handleAnimationsLoaded}
@@ -575,9 +632,13 @@ export default function App() {
           modelPosY={settings.modelPosY}
           lightingPreset={settings.lightingPreset}
           lightBrightness={settings.lightBrightness}
+          standingPose={settings.standingPose}
+          outfitTheme={settings.outfitTheme}
+          shoesStyle={settings.shoesStyle}
           resetSignal={reset3dSignal}
           triggerActionSignal={0}
           onAnimationsLoaded={handleAnimationsLoaded}
+          onWaveHiStateChange={setIsWavingHi}
         />
 
         {/* LAYER 3: Interactive Overlay (Customize Mode OR Full-Screen Preview Mode) */}
@@ -643,6 +704,8 @@ export default function App() {
               onRequestGalleryPick={handleRequestGalleryPick}
               onClearCustomWallpaper={handleClearCustomWallpaper}
               onResetPose={handleResetPose}
+              onTriggerWaveHi={handleTriggerWaveHi}
+              isWavingHi={isWavingHi}
               onUploadGlb={handleUploadGlb}
             />
           ) : (
