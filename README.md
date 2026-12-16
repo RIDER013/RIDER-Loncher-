@@ -6,14 +6,21 @@ Designed and developed by **RIDER**, the project combines a custom interface wit
 
 ## Features
 
-- Interactive 3D model backgrounds.
+- Interactive 3D character backgrounds.
 - Android home-screen launcher experience with an app drawer.
-- Customization-focused interface with a premium look and feel.
-- **Character position control:** Adjust the character's position on the screen.
-- **Character scale control:** Change the character's size.
-- **Brightness adjustment:** Adjust the character or scene brightness.
-- **Movement speed control:** Customize the character's movement speed.
+- Premium customization interface and experience.
+- **Character Selection:** Choose from the available 3D characters.
+- **Character Scale Control:** Adjust the character's size.
+- **Horizontal Position Control:** Move the character left or right on the screen.
+- **Vertical Position Control:** Move the character up or down on the screen.
+- **Lighting Presets:** Choose Studio, Golden, Cyber, or Moonlight lighting.
+- **Lighting Brightness Control:** Adjust the character's lighting brightness.
+- **Animation Speed Control:** Customize the character's movement speed.
+- **Auto-Rotation Control:** Turn automatic character rotation on or off.
+- **Wallpaper Dimming Control:** Adjust the background dimming level.
 - **Custom Gallery Wallpaper:** Select an image from your device gallery and set it as the wallpaper background.
+- **Reset Customization:** Restore the character's pose, scale, position, lighting, and animation settings to their defaults.
+- **Wallpaper Preview and Apply:** Preview the customized wallpaper and apply it to the Lock Screen, Home Screen, or both.
 - Android integration powered by Capacitor.
 - 3D rendering powered by Three.js.
 
