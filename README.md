@@ -2,17 +2,18 @@
 
 **RIDER Launcher** is an Android launcher project that brings interactive 3D character backgrounds and home-screen customization together in one experience.
 
-Designed and developed by **RIDER**, the project combines a custom interface with modern web and Android technologies.
+Designed and developed by **RIDER**, the project combines a custom interface with modern web and Android technologies for a **premium look and feel**.
 
 ## Features
 
 - Interactive 3D model backgrounds.
 - Android home-screen launcher experience with an app drawer.
-- Customization-focused interface.
+- Customization-focused interface with a premium look and feel.
 - **Character position control:** Adjust the character's position on the screen.
 - **Character scale control:** Change the character's size.
 - **Brightness adjustment:** Adjust the character or scene brightness.
 - **Movement speed control:** Customize the character's movement speed.
+- **Custom Gallery Wallpaper:** Select an image from your device gallery and set it as the wallpaper background.
 - Android integration powered by Capacitor.
 - 3D rendering powered by Three.js.
 
