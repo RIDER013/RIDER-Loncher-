@@ -9,6 +9,10 @@ Designed and developed by **RIDER**, the project combines a custom interface wit
 - Interactive 3D model backgrounds.
 - Android home-screen launcher experience with an app drawer.
 - Customization-focused interface.
+- **Character position control:** Adjust the character's position on the screen.
+- **Character scale control:** Change the character's size.
+- **Brightness adjustment:** Adjust the character or scene brightness.
+- **Movement speed control:** Customize the character's movement speed.
 - Android integration powered by Capacitor.
 - 3D rendering powered by Three.js.
 
